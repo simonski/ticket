@@ -71,7 +71,7 @@ func TestGoogleSettingsVisibilityAndDisable(t *testing.T) {
 	f.req("admin", "PUT", "/ticket/admin/google", object{"enabled": false}, 204)
 	f.req("", "GET", "/auth/google", nil, 503)
 	legacy := f.req("admin", "GET", "/tk2/admin/registration", nil, 200)
-	if legacy["mode"] != "manual" {
+	if legacy["mode"] != "disabled" {
 		t.Fatal(legacy)
 	}
 }

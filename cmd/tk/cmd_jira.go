@@ -156,18 +156,25 @@ func serveJira(args []string) error {
 	dbPath := flags.String("db", defaultJiraDatabase(), "SQLite database path")
 	addr := flags.String("addr", "127.0.0.1:8080", "listen address")
 	public := flags.String("url", defaultJiraURL(), "public URL")
+	bootstrapUser := flags.String("tailscale-bootstrap-user", "", "Tailscale Serve login allowed to initialize admin")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
 		return errors.New("unexpected server arguments")
 	}
+	if *bootstrapUser != "" {
+		host, _, err := net.SplitHostPort(*addr)
+		if err != nil || !net.ParseIP(host).IsLoopback() {
+			return errors.New("Tailscale bootstrap requires a loopback listen address")
+		}
+	}
 	db, err := ticket.Open(*dbPath)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	handler, err := ticket.New(db, ticket.Config{BaseURL: *public})
+	handler, err := ticket.New(db, ticket.Config{BaseURL: *public, TailscaleBootstrapUser: strings.TrimSpace(*bootstrapUser)})
 	if err != nil {
 		return err
 	}

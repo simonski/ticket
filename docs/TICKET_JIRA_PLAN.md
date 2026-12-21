@@ -1,6 +1,6 @@
 # Ticket product and API plan
 
-Ticket is a self-hosted issue tracker with a Jira Cloud-style API, dashboards, Kanban and Scrum. Ship one Go executable that serves the API and web UI and runs the CLI and TUI as clients. Administrators can sign in with a local password. Google sign-in is optional and is configured in Settings. Use SQLite and ship the `tk` executable.
+Ticket is a self-hosted issue tracker with a Jira Cloud-style API, a live project homepage, dashboards, Kanban and Scrum. Ship one Go executable that serves the API and web UI and runs the CLI and TUI as clients. Administrators can sign in with a local password. Regular username and Google sign-in can be enabled separately in Settings. Use SQLite and ship the `tk` executable.
 
 ## Compatibility target
 
@@ -17,17 +17,17 @@ Separate stable issue IDs from display keys. Store project, issue type, workflow
 
 Deploy one Go server with a server-owned SQLite database on persistent storage. Support both tailnet access and public HTTPS. Document backup and restore and measure search, board and import performance on a representative dataset. User count, issue count and write-load targets are open.
 
-## Google sign-in and registration
+## Sign-in and registration
 
 When Google sign-in is enabled, anyone who can reach the sign-in page may verify their identity with Google, whether the instance is on the public internet or a private tailnet. Bind the verified Google issuer and subject to a local identity record. Registration turns that identity into an active Ticket user represented by `accountId`. A verified identity may see its registration status. Active registration is required for project access, appearance in user directories, and API credential issuance.
 
 | Instance registration setting | Behavior for a verified Google identity without an active Ticket account |
 | --- | --- |
 | Automatic registration | Activate the account on successful Google sign-in and apply the instance’s default permissions. |
-| Manual registration (default) | Keep the identity pending for administrator approval. Repeat sign-ins show the current status and reuse the same pending record. |
-| Registration disabled | Keep the identity unregistered and show that registration is closed. |
+| Manual registration | Keep the identity pending for administrator approval. Repeat sign-ins show the current status and reuse the same pending record. |
+| Registration disabled (default) | Keep the identity unregistered and show that registration is closed. |
 
-Existing active users can sign in under all three modes. A suspended user stays suspended across mode changes. The server applies the same registration checks to web and browser-assisted CLI/TUI sign-in. Provision the local administrator with a password during server setup so manual registration works on a fresh install. For scripts and selected Jira clients, propose revocable Ticket-issued API credentials and support for the email/token Basic authentication convention over HTTPS. Apply the same local permissions to API credentials and interactive sessions. [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect), [Jira API token authentication](https://developer.atlassian.com/cloud/jira/platform/basic-auth-for-rest-apis/)
+Existing active users can sign in under all three registration modes using an enabled sign-in method. A suspended user stays suspended across mode changes. The server applies the same registration checks to web and browser-assisted CLI/TUI sign-in. The built-in administrator sets a password during initial setup. A new instance allows administrator sign-in only. For scripts and selected Jira clients, propose revocable Ticket-issued API credentials and support for the email/token Basic authentication convention over HTTPS. Apply the same local permissions to API credentials and interactive sessions. [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect), [Jira API token authentication](https://developer.atlassian.com/cloud/jira/platform/basic-auth-for-rest-apis/)
 
 ## First release and milestones
 
@@ -38,6 +38,7 @@ The first release uses simple project statuses and transitions. Advanced workflo
 | Run an integration | A representative Jira client or script creates, fetches and edits an issue, adds a comment, performs a transition and finds the issue with JQL. Document the configuration and any client-side adaptations. |
 | Track work on a Kanban board | A team ranks issues and moves them across status columns. Issue status, board order and the issue list stay consistent. |
 | Run a sprint | A team signs in with Google, prioritizes a backlog, creates and starts a sprint, moves issues across the board, and closes the sprint. Board state and issue state agree. |
+| Monitor projects | Home shows accessible projects, current issue counts and their latest activity. Active projects move up the list as issues change. |
 | Use a dashboard | A user opens a dashboard with issue lists from saved filters and counts grouped by status or assignee. The same data is available through the API, and results reflect the viewer’s permissions. |
 | Move a Jira Cloud project | Rehearse importing a representative project. Verify issue keys, hierarchy, links, users, comments, attachments, history and field mappings. Show what the import mapped, skipped or could not represent and verify that the team can continue working on the imported issues. |
 | Upgrade a Ticket instance | Rehearse the one-time migration from a backup. Reconcile projects, issue keys, relationships, and comments. Verify that migrated issues can be opened and updated in Ticket. |
@@ -45,7 +46,7 @@ The first release uses simple project statuses and transitions. Advanced workflo
 | Milestone | Scope and acceptance |
 | --- | --- |
 | 0. Contract and baseline | Choose a representative Jira client and project early so their integration and import needs inform the data model. Pin Atlassian’s OpenAPI and Software REST references. Publish Ticket OpenAPI and document differences for the operations in scope. Inventory reusable code, decide permission defaults and define the Ticket migration mapping. |
-| 1. Issue tracking and integration | Local administrator login, optional Google login, all three registration modes, accounts, project membership, basic project roles, issue types, priorities, issue CRUD, comments, assignment, history, statuses and simple transitions. Add project lookup, create/edit metadata, `myself`, and initial JQL search. Deliver web and CLI issue workflows and prove the representative integration. |
+| 1. Issue tracking and integration | Local administrator login, optional username and Google sign-in, all three registration modes, accounts, project membership, basic project roles, issue types, priorities, issue CRUD, comments, assignment, history, statuses and simple transitions. Add project lookup, create/edit metadata, `myself`, and initial JQL search. Deliver web and CLI issue workflows and prove the representative integration. |
 | 2. Boards, sprints and dashboards | Use a shared board model for Kanban and Scrum. Add status columns, ranked backlog, sprint lifecycle, issue hierarchy and estimates. Add saved filters and dashboards with issue lists and issue counts. Expose the planning and dashboard features in the OpenAPI contract and test permissions across the views. |
 | 3. Migration and release verification | Build Jira Cloud import and the one-time Ticket migration alongside the issue model. Support versions, components, links, attachments and custom field mappings needed for the representative Jira project. Rehearse both data moves, reconcile results, verify backup/restore, and run every first-release workflow. |
 
@@ -66,6 +67,6 @@ Migrate existing Ticket data once. Read from a backup, support a dry run, and ex
 1. Reference product. Confirmed Jira Cloud.
 2. First release. Confirmed issue tracking, Kanban, Scrum, dashboards, a working integration and Jira Cloud project import. Exact wire compatibility is flexible. Select a representative client and project during baseline work.
 3. Ticket continuity. Confirmed a one-time data migration. Legacy behavioral compatibility is outside the first-release plan unless a specific dependency is identified.
-4. Identity. Confirmed Google identity verification for anyone who can reach the server, with automatic, manual or disabled registration controlled per instance. Fresh installations default to manual registration. The initial administrator is provisioned during setup.
+4. Identity. Confirmed Google identity verification for anyone who can reach the server, with automatic, manual or disabled registration controlled per instance. Fresh installations allow administrator sign-in only, with optional username sign-in, registration and Google sign-in configured separately. The initial administrator is provisioned during setup.
 5. Deployment. Confirmed one Go server with SQLite on persistent storage, reachable over a tailnet or public HTTPS. Capacity targets are open.
 6. Workflow scope. Confirmed simple statuses and transitions for day-to-day issue tracking. Advanced workflows and automation rules are outside scope.

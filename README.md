@@ -21,9 +21,9 @@ Or from source: `git clone https://github.com/simonski/ticket.git && cd ticket &
 
 ## Jira-style tracking
 
-Run Ticket with `tk jira server`. See the [Ticket setup and API guide](./docs/TICKET_JIRA.md) for dashboards, Kanban, Scrum, password and Google sign-in, and imports.
+Run `tk jira server` for the live project homepage, dashboards, Kanban, Scrum and Jira-style API. The setup guide covers administrator access, optional username and Google sign-in, and imports. [Ticket setup and API guide](./docs/TICKET_JIRA.md)
 
-## Learn more
+## Classic Ticket guides
 
 - [Quickstart](./docs/QUICKSTART.md) — setup and the daily workflow
 - [Tutorial](./docs/TUTORIAL.md) — an executable end-to-end walkthrough

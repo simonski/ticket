@@ -44,6 +44,7 @@ func (s *Server) issueRoutes() {
 		method, path, _ := strings.Cut(route, " ")
 		s.handle(method+" "+platform+path, next)
 	}
+	s.handle("GET /ticket/projects/overview", s.projectOverview)
 	s.handle("PUT /ticket/project/{project}/members/{account}", s.setMember)
 }
 

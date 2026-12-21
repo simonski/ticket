@@ -118,6 +118,7 @@ func (s *Server) authRoutes() {
 	for pattern, handler := range map[string]func(http.ResponseWriter, *http.Request) error{
 		"GET /auth/status":           s.sendAuthStatus,
 		"POST /auth/password":        s.passwordLoginRequest,
+		"POST /auth/register":        s.usernameRegister,
 		"POST /auth/password/change": s.passwordChangeRequest,
 	} {
 		s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -264,9 +265,9 @@ func registerIdentity(ctx context.Context, tx *sql.Tx, subject, email, name stri
 	if name == "" {
 		name = email
 	}
-	var mode string
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT value FROM settings WHERE key='registration'),'manual')").Scan(&mode); err != nil {
-		return "", err
+	mode, _, policyErr := registrationPolicy(ctx, tx)
+	if policyErr != nil {
+		return "", policyErr
 	}
 	state := map[string]string{"manual": "pending", "automatic": "active", "disabled": "unregistered"}[mode]
 	err := tx.QueryRowContext(ctx, `INSERT INTO accounts(id,subject,email,name,state) VALUES(?,?,?,?,?)
@@ -395,15 +396,16 @@ func (s *Server) getRegistration(w http.ResponseWriter, r *http.Request, a actor
 	if err := adminOnly(a); err != nil {
 		return err
 	}
-	var mode string
-	if err := s.db.QueryRowContext(r.Context(), "SELECT COALESCE((SELECT value FROM settings WHERE key='registration'),'manual')").Scan(&mode); err != nil {
-		return err
-	}
-	users, err := list(r.Context(), s.db, scanActor, "SELECT id,email,name,state,admin FROM accounts WHERE subject IS NOT NULL ORDER BY name,id")
+	mode, usernameEnabled, err := registrationPolicy(r.Context(), s.db)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, object{"mode": mode, "accounts": users})
+	users, err := list(r.Context(), s.db, scanActor, `SELECT a.id,a.email,a.name,a.state,a.admin FROM accounts a
+		WHERE a.subject IS NOT NULL OR EXISTS(SELECT 1 FROM username_credentials c WHERE c.account=a.id) ORDER BY a.name,a.id`)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, object{"mode": mode, "usernameEnabled": usernameEnabled, "accounts": users})
 	return nil
 }
 func scanActor(row *sql.Rows) (actor, error) {
@@ -415,22 +417,51 @@ func (s *Server) setRegistration(w http.ResponseWriter, r *http.Request, a actor
 	if err := adminOnly(a); err != nil {
 		return err
 	}
-	var body struct{ Mode string }
+	var body struct {
+		Mode            *string
+		UsernameEnabled *bool
+	}
 	if err := readJSON(w, r, &body); err != nil {
 		return err
 	}
-	switch body.Mode {
-	case "automatic", "manual", "disabled":
-	default:
-		return bad("Use automatic, manual or disabled")
+	if body.Mode != nil {
+		switch *body.Mode {
+		case "automatic", "manual", "disabled":
+		default:
+			return bad("Use automatic, manual or disabled")
+		}
 	}
-	_, err := s.db.ExecContext(r.Context(), "INSERT INTO settings(key,value) VALUES('registration',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", body.Mode)
+	ctx := r.Context()
+	err := transaction(ctx, s.db, func(tx *sql.Tx) error {
+		stmt := "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+		if body.Mode != nil {
+			if _, writeErr := tx.ExecContext(ctx, stmt, "registration", *body.Mode); writeErr != nil {
+				return writeErr
+			}
+		}
+		if body.UsernameEnabled == nil {
+			return nil
+		}
+		value := "disabled"
+		if *body.UsernameEnabled {
+			value = "enabled"
+		}
+		if _, writeErr := tx.ExecContext(ctx, stmt, "username_signin", value); writeErr != nil {
+			return writeErr
+		}
+		if *body.UsernameEnabled {
+			return nil
+		}
+		_, revokeErr := tx.ExecContext(ctx, "DELETE FROM credentials WHERE kind='session' AND account IN (SELECT account FROM username_credentials)")
+		return revokeErr
+	})
 	if err != nil {
 		return err
 	}
 	writeJSON(w, 204, nil)
 	return nil
 }
+
 func (s *Server) setAccount(w http.ResponseWriter, r *http.Request, a actor) error {
 	if err := adminOnly(a); err != nil {
 		return err
@@ -445,7 +476,7 @@ func (s *Server) setAccount(w http.ResponseWriter, r *http.Request, a actor) err
 	if a.ID == r.PathValue("account") {
 		return bad("You cannot change your own registration")
 	}
-	result, err := s.db.ExecContext(r.Context(), "UPDATE accounts SET state=? WHERE id=? AND subject IS NOT NULL AND admin=0", body.State, r.PathValue("account"))
+	result, err := s.db.ExecContext(r.Context(), "UPDATE accounts SET state=? WHERE id=? AND admin=0 AND (subject IS NOT NULL OR id IN (SELECT account FROM username_credentials))", body.State, r.PathValue("account"))
 	if err != nil {
 		return err
 	}

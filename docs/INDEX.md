@@ -2,7 +2,13 @@
 
 Start with the [README](../README.md). This folder holds the deeper docs, grouped below.
 
-## Getting started
+## Jira-style Ticket
+
+- [Setup and usage](./TICKET_JIRA.md) covers the live homepage, sign-in, boards, dashboards, imports and tailnet deployment.
+- [Product and API plan](./TICKET_JIRA_PLAN.md) records the compatibility goals and release scope.
+- [OpenAPI contract](../internal/ticket/openapi.json) describes the endpoints served by `tk jira server`.
+
+## Getting started with Classic Ticket
 - [QUICKSTART](./QUICKSTART.md) — install, set up, and the daily workflow.
 - [TUTORIAL](./TUTORIAL.md) — an executable end-to-end walkthrough.
 - [USER_GUIDE](./USER_GUIDE.md) — everyday web-app use: command palette, chat/rooms, tasking agents.
@@ -17,7 +23,7 @@ Start with the [README](../README.md). This folder holds the deeper docs, groupe
 
 ## Specifications & contracts
 - [SPEC](./SPEC.md) — the authoritative product/data/API specification.
-- [api/openapi.yaml](./api/openapi.yaml) — the REST API contract.
+- [api/openapi.yaml](./api/openapi.yaml) — the Classic Ticket REST API contract.
 - [design/extensible-schema](./design/extensible-schema.md) — the `attrs` attribute-bag schema design.
 - [adr/](./adr/) — architecture decision records.
 

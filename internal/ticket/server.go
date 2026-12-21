@@ -21,13 +21,14 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-//go:embed schema.sql search_text.sql auth_settings.sql web/* openapi.json
+//go:embed schema.sql search_text.sql auth_settings.sql username_settings.sql web/* openapi.json
 var embedded embed.FS
 
 type object = map[string]any
 
 type Config struct {
-	BaseURL string
+	BaseURL                string
+	TailscaleBootstrapUser string
 }
 
 type Server struct {
@@ -70,7 +71,7 @@ func Open(path string) (*sql.DB, error) {
 
 func initializeSchema(tx *sql.Tx) error {
 	const applicationID = 1414214146
-	const schemaVersion = 3
+	const schemaVersion = 4
 	var current, version int
 	if err := tx.QueryRow("PRAGMA application_id").Scan(&current); err != nil {
 		return err
@@ -102,7 +103,12 @@ func initializeSchema(tx *sql.Tx) error {
 			return err
 		}
 	}
-	if err := applySchema(tx, "auth_settings.sql"); err != nil {
+	if version < 3 {
+		if err := applySchema(tx, "auth_settings.sql"); err != nil {
+			return err
+		}
+	}
+	if err := applySchema(tx, "username_settings.sql"); err != nil {
 		return err
 	}
 	_, err := tx.Exec(fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", applicationID, schemaVersion))
@@ -124,6 +130,9 @@ func New(db *sql.DB, config Config) (*Server, error) {
 		(base.Path != "" && base.Path != "/") ||
 		(base.Scheme != "https" && !(base.Scheme == "http" && (base.Hostname() == "localhost" || base.Hostname() == "127.0.0.1" || base.Hostname() == "::1"))) {
 		return nil, errors.New("Ticket public URL must be an HTTPS origin or a loopback HTTP origin")
+	}
+	if config.TailscaleBootstrapUser != "" && (base.Scheme != "https" || !strings.HasSuffix(strings.ToLower(base.Hostname()), ".ts.net")) {
+		return nil, errors.New("Tailscale bootstrap requires a tailnet HTTPS origin")
 	}
 	config.BaseURL = strings.TrimSuffix(config.BaseURL, "/")
 	s := &Server{db: db, config: config, base: base, mux: http.NewServeMux(), auth: &googleAuth{}}

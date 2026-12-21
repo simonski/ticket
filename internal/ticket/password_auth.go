@@ -5,8 +5,10 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"errors"
+	"mime"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -72,7 +74,22 @@ func updateAdminPassword(ctx context.Context, db *sql.DB, current, value string)
 
 func (s *Server) mayBootstrap(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	return err == nil && s.base.Scheme == "http" && r.Host == s.base.Host && net.ParseIP(host).IsLoopback()
+	if err != nil || !net.ParseIP(host).IsLoopback() || !strings.EqualFold(r.Host, s.base.Host) {
+		return false
+	}
+	if s.base.Scheme == "http" {
+		return true
+	}
+	if s.config.TailscaleBootstrapUser == "" || !strings.EqualFold(r.Header.Get("X-Forwarded-Host"), s.base.Host) ||
+		r.Header.Get("X-Forwarded-Proto") != "https" || r.Header.Get("Tailscale-Funnel-Request") != "" {
+		return false
+	}
+	logins := r.Header.Values("Tailscale-User-Login")
+	if len(logins) != 1 {
+		return false
+	}
+	login, err := new(mime.WordDecoder).DecodeHeader(logins[0])
+	return err == nil && login == s.config.TailscaleBootstrapUser
 }
 
 func (s *Server) passwordLoginRequest(w http.ResponseWriter, r *http.Request) error {
@@ -84,8 +101,12 @@ func (s *Server) passwordLoginRequest(w http.ResponseWriter, r *http.Request) er
 		return err
 	}
 	denied := failure{401, "Invalid username or password"}
-	if body.Username != localAdminName || body.Password == "" || len(body.Password) > 1024 {
+	if body.Password == "" || len(body.Password) > 1024 {
 		return denied
+	}
+	username := normalizedUsername(body.Username)
+	if username != localAdminName {
+		return s.usernameLogin(w, r, username, body.Password)
 	}
 	ctx := r.Context()
 	hash, err := localAdminHash(ctx, s.db)
@@ -93,7 +114,7 @@ func (s *Server) passwordLoginRequest(w http.ResponseWriter, r *http.Request) er
 		return err
 	}
 	if hash == "" && !s.mayBootstrap(r) {
-		return failure{403, "Set the administrator password on the server before signing in remotely"}
+		return failure{403, "Use the authorized Tailscale device or set the administrator password on the server"}
 	}
 	limiter := &s.passwordLogin
 	if !limiter.mu.TryLock() {
@@ -205,9 +226,12 @@ func (s *Server) sendAuthStatus(w http.ResponseWriter, r *http.Request) error {
 	if kind == "password-setup" {
 		person.State = "password-setup"
 	}
-	var googleEnabled, adminConfigured bool
-	err = s.db.QueryRowContext(r.Context(), `SELECT g.enabled,p.hash<>''
-		FROM google_settings g CROSS JOIN local_admin_password p WHERE g.id=1 AND p.id=1`).Scan(&googleEnabled, &adminConfigured)
+	var googleEnabled, adminConfigured, usernames bool
+	var registration string
+	err = s.db.QueryRowContext(r.Context(), `SELECT g.enabled,p.hash<>'',
+		COALESCE((SELECT value='enabled' FROM settings WHERE key='username_signin'),0),
+		COALESCE((SELECT value FROM settings WHERE key='registration'),'disabled')
+		FROM google_settings g CROSS JOIN local_admin_password p WHERE g.id=1 AND p.id=1`).Scan(&googleEnabled, &adminConfigured, &usernames, &registration)
 	if err != nil {
 		return err
 	}
@@ -217,6 +241,8 @@ func (s *Server) sendAuthStatus(w http.ResponseWriter, r *http.Request) error {
 		AdminConfigured bool `json:"adminConfigured"`
 		LocalSetup      bool `json:"localSetup"`
 		LocalAdmin      bool `json:"localAdmin"`
-	}{person, googleEnabled, adminConfigured, !adminConfigured && s.mayBootstrap(r), person.ID == localAdminID})
+		UsernameEnabled bool `json:"usernameEnabled"`
+		SignupEnabled   bool `json:"signupEnabled"`
+	}{person, googleEnabled, adminConfigured, !adminConfigured && s.mayBootstrap(r), person.ID == localAdminID, usernames, usernames && registration != "disabled"})
 	return nil
 }
