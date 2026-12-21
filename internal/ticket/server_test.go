@@ -593,3 +593,43 @@ func TestOpenAPIListsImplementedOperations(t *testing.T) {
 		}
 	}
 }
+
+func TestActivitySettingsUpgradePreservesExistingIssues(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v4.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"schema.sql", "search_text.sql", "auth_settings.sql", "username_settings.sql"} {
+		schema, readErr := embedded.ReadFile(name)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if _, execErr := db.Exec(string(schema)); execErr != nil {
+			t.Fatal(execErr)
+		}
+	}
+	if _, err := db.Exec(`
+		PRAGMA application_id=1414214146; PRAGMA user_version=4;
+		INSERT INTO projects(id,key,name) VALUES(1,'EXISTING','Existing project');
+		INSERT INTO issues(key,project,summary,rank,created,updated) VALUES('EXISTING-1',1,'Existing issue',1,'','');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	upgraded, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	var projects, issues, tables int
+	err = upgraded.QueryRow(`SELECT (SELECT count(*) FROM projects WHERE key='EXISTING'),
+		(SELECT count(*) FROM issues WHERE key='EXISTING-1'),
+		(SELECT count(*) FROM sqlite_schema WHERE name IN ('project_monitoring','issue_monitoring_archive','project_documents'))`).
+		Scan(&projects, &issues, &tables)
+	if err != nil || projects != 1 || issues != 1 || tables != 3 {
+		t.Fatalf("upgrade gave %d projects, %d issues, %d activity tables (%v)", projects, issues, tables, err)
+	}
+}

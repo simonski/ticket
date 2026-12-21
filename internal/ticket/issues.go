@@ -353,6 +353,7 @@ func applyFields(ctx context.Context, tx *sql.Tx, p project, i *issue, input iss
 	changes := []object{}
 	extra := object{}
 	_ = json.Unmarshal([]byte(i.Extra), &extra)
+	report, reporting := fields["workReport"]
 	for field, value := range fields {
 		var from, to any
 		switch field {
@@ -436,6 +437,8 @@ func applyFields(ctx context.Context, tx *sql.Tx, p project, i *issue, input iss
 		case "labels", "fixVersions", "components", "storyPoints", "timetracking":
 			from, to = extra[field], value
 			extra[field] = value
+		case "workReport":
+			continue
 		default:
 			if !strings.HasPrefix(field, "customfield_") {
 				return nil, bad("Unsupported issue field " + field)
@@ -450,6 +453,21 @@ func applyFields(ctx context.Context, tx *sql.Tx, p project, i *issue, input iss
 	if i.Kind == "Subtask" && i.Parent == 0 {
 		return nil, bad("Subtasks require a parent")
 	}
+	if reporting {
+		if input.Transition != nil {
+			return nil, bad("Choose a work report or a workflow transition")
+		}
+		before, _ := extra["workReport"].(map[string]any)
+		after, target, err := applyWorkReport(report, before, i.Status)
+		if err != nil {
+			return nil, err
+		}
+		if jsonText(before) != jsonText(after) {
+			changes = append(changes, object{"field": "workReport", "fromString": jsonText(before), "toString": jsonText(after)})
+			extra["workReport"] = after
+		}
+		input.Transition = object{"id": id(int64(target))}
+	}
 	if input.Transition != nil {
 		target := number(reference(input.Transition))
 		if target < 1 || target > 3 {
@@ -458,6 +476,16 @@ func applyFields(ctx context.Context, tx *sql.Tx, p project, i *issue, input iss
 		if int(target) != i.Status {
 			changes = append(changes, object{"field": "status", "from": id(int64(i.Status)), "to": id(target), "fromString": statusNames[i.Status], "toString": statusNames[target]})
 			i.Status = int(target)
+			if before, ok := extra["workReport"].(map[string]any); ok && !reporting {
+				after := object{}
+				if progress, present := before["progress"]; present {
+					after["progress"] = progress
+				}
+				extra["workReport"] = after
+				if jsonText(before) != jsonText(after) {
+					changes = append(changes, object{"field": "workReport", "fromString": jsonText(before), "toString": jsonText(after)})
+				}
+			}
 		}
 	}
 	i.Extra = jsonText(extra)
@@ -539,6 +567,13 @@ func (s *Server) getIssue(w http.ResponseWriter, r *http.Request, a actor) error
 			}
 		}
 		return false
+	}
+	if wants("activityArchived") {
+		var archived bool
+		if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM issue_monitoring_archive WHERE issue=?)", i.ID).Scan(&archived); err != nil {
+			return err
+		}
+		f["activityArchived"] = archived
 	}
 	if wants("attachment") {
 		data, err := list(ctx, s.db, func(row *sql.Rows) (object, error) {

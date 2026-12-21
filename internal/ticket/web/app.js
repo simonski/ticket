@@ -1,8 +1,14 @@
+import { activityPanel } from './activity.js';
+
 const api = '/rest/api/3', agile = '/rest/agile/1.0';
 const byID = id => document.getElementById(id);
 const main = byID('main'), dialog = byID('dialog'), modal = byID('modal'), nav = byID('nav');
 const state = { project: null, projects: [], view: '', person: null, sprint: '', dashboard: '', jql: '', advancedSearch: false, text: '', status: '', assignee: '', offset: 0, generation: 0 };
 const stages = ['To Do', 'In Progress', 'Done'];
+const reportingStages = [['todo', 'To do'], ['doing', 'In progress'], ['blocked', 'Blocked'], ['done', 'Done'], ['rejected', 'Rejected']];
+const destinations = [['home','Home'], ['issues','Issues'], ['kanban','Kanban'], ['scrum','Scrum'], ['dashboards','Dashboards'], ['tokens','API tokens'], ['admin','Settings']];
+const overviewSettings = { mode: 'activity', range: '1m', chartHidden: false, sort: 'activity', archived: false };
+const projectDocuments = [['README.MD','README'], ['SPECIFICATION.MD','Spec'], ['CONTRIBUTORS.MD','Contributors'], ['SDLC.MD','SDLC'], ['SECURITY.MD','Security']];
 let noticeTimer;
 
 function el(tag, text = '', attributes = {}) {
@@ -104,17 +110,53 @@ function shortDate(value) { return value ? new Date(value).toLocaleDateString() 
 function chip(status) { return el('span', status.name, { class: 'chip', 'data-status': status.id }); }
 function encode(value) { return encodeURIComponent(value); }
 function projectJQL() { return state.project ? `project = ${state.project.key}` : ''; }
-function writable() { return ['admin', 'member'].includes(state.project?.role); }
+function writable(project = state.project) { return ['admin', 'member'].includes(project?.role); }
+
+function renderAccount(person) {
+  const account = byID('account');
+  account.replaceChildren();
+  if (person.registration === 'anonymous') return;
+
+  const name = person.displayName || person.emailAddress || 'Account';
+  const initials = name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
+  const disclosure = el('details', '', { class: 'account-disclosure' });
+  const avatar = el('summary', initials, { class: 'account-avatar', 'aria-label': `Account menu for ${name}` });
+  const close = () => {
+    disclosure.open = false;
+    avatar.focus();
+  };
+  const choose = (text, fn) => action(text, () => {
+    close();
+    return fn();
+  });
+  const menu = group('account-popup', el('p', name, { class: 'account-name' }),
+    person.registration === 'active' && choose('Settings', () => go(person.admin ? 'admin' : 'tokens')),
+    choose('Profile', () => setModal('Profile', group('profile-details',
+      el('p', name, { class: 'profile-name' }),
+      person.emailAddress && block(person.emailAddress),
+      person.admin && block('Administrator')))),
+    choose('Sign out', async () => { await request('/auth/logout', 'POST'); location.href = '/'; }));
+  disclosure.append(avatar, menu);
+  disclosure.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && disclosure.open) {
+      event.preventDefault();
+      close();
+    }
+  });
+  account.append(disclosure);
+}
+
+document.addEventListener('pointerdown', event => {
+  const disclosure = byID('account').querySelector('details[open]');
+  if (disclosure && !disclosure.contains(event.target)) disclosure.open = false;
+});
 
 async function session() {
   state.person = await request('/auth/status');
-  const account = byID('account');
-  account.replaceChildren();
-  if (state.person.registration !== 'anonymous') {
-    account.append(el('span', state.person.displayName), action('Sign out', async () => { await request('/auth/logout', 'POST'); location.href = '/'; }));
-  }
+  renderAccount(state.person);
   if (state.person.registration !== 'active') {
     byID('sidebar').hidden = true;
+    byID('primary-nav').hidden = true;
     const signIn = state.person.registration === 'anonymous';
     if (signIn) {
       const username = input(state.person.usernameEnabled ? '' : 'admin', { required: '', autocomplete: 'username' });
@@ -150,10 +192,8 @@ async function session() {
       el('a','Check registration',{class:'button',href:'/'})));
     return;
   }
-  byID('sidebar').hidden = false;
-  await loadProjects();
-  const initial = location.hash.slice(1);
-  await go(['issues', 'kanban', 'scrum', 'dashboards', 'tokens', 'admin'].includes(initial) ? initial : 'home');
+  await loadProjects(currentRoute().project);
+  await restoreRoute();
 }
 function showUsernameSignup() {
   const username = input('', { required: '', autocomplete: 'username', maxlength: 64 });
@@ -204,28 +244,64 @@ function setProjects(projects, preferred) {
   dropdown.value = state.project?.key || '';
   dropdown.onchange = () => openProject(state.projects.find(item => item.key === dropdown.value), state.view === 'home' ? 'issues' : state.view);
 }
-function openProject(project, view = 'issues') {
+function openProject(project, view = 'issues', status = '') {
   state.project = project;
-  byID('project').value = project.key;
-  state.sprint = state.jql = state.text = state.status = state.assignee = '';
+  if (!state.projects.some(item => item.key === project.key)) setProjects([...state.projects, project], project.key);
+  else byID('project').value = project.key;
+  state.sprint = state.jql = state.text = state.assignee = '';
+  state.status = status;
+  state.advancedSearch = false;
   state.offset = 0;
   return go(view);
 }
-async function go(view) {
+function currentRoute() {
+  const [view, params] = location.hash.slice(1).split('?');
+  return { view, project: new URLSearchParams(params).get('project') };
+}
+function restoreRoute() {
+  const { view, project } = currentRoute();
+  const found = state.projects.find(item => item.key === project);
+  if (found && found !== state.project) {
+    state.project = found;
+    byID('project').value = found.key;
+    state.sprint = state.jql = state.text = state.status = state.assignee = '';
+    state.advancedSearch = false;
+    state.offset = 0;
+  }
+  return go(destinations.some(([key]) => key === view) && (view !== 'admin' || state.person.admin) ? view : 'home', true);
+}
+window.addEventListener('popstate', () => {
+  if (state.person?.registration === 'active') restoreRoute();
+});
+async function go(view, replace = false) {
+  const leavingHome = state.view === 'home' && view !== 'home';
   state.view = view;
   const version = ++state.generation;
-  history.replaceState(null, '', '#' + view);
+  const hash = '#' + view + (['issues','kanban','scrum','admin'].includes(view) && state.project
+    ? '?' + new URLSearchParams({ project: state.project.key }) : '');
+  if (location.hash !== hash) history[replace ? 'replaceState' : 'pushState'](null, '', hash);
+  const primaryNav = byID('primary-nav');
+  const previousFocus = document.activeElement?.dataset.destination;
+  primaryNav.hidden = false;
+  byID('sidebar').hidden = view === 'home';
+  primaryNav.replaceChildren();
   nav.replaceChildren();
-  const destinations = [['home','Home'], ['issues','Issues'], ['kanban','Kanban'], ['scrum','Scrum'], ['dashboards','Dashboards'], ['tokens','API tokens']];
-  if (state.person.admin) destinations.push(['admin','Settings']);
   for (const [key, text] of destinations) {
+    if (key === 'admin') continue;
     const button = action(text, () => go(key));
+    button.dataset.destination = key;
     if (key === view) button.setAttribute('aria-current', 'page');
-    nav.append(button);
+    (['home', 'issues'].includes(key) ? primaryNav : nav).append(button);
+    if (key === previousFocus) button.focus();
   }
   main.replaceChildren(block('Loading…'));
   const renderer = { home: overviewView, issues: issuesView, kanban: () => boardView('kanban'), scrum: () => boardView('scrum'), dashboards: dashboardView, tokens: tokenView, admin: adminView }[view];
   try {
+    if (leavingHome) {
+      const projects = await allPages(api + '/project/search');
+      if (version !== state.generation) return;
+      setProjects(projects);
+    }
     const content = await renderer();
     if (version === state.generation) main.replaceChildren(...content);
   } catch (err) {
@@ -234,11 +310,16 @@ async function go(view) {
 }
 const refresh = () => go(state.view);
 const activityDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-function overviewProject(entry) {
-  const { project, todo, inProgress, done, latestActivity } = entry;
+function overviewProject(entry, archived) {
+  const { project, todo, inProgress, done, blocked, rejected, latestActivity, color, documents } = entry;
   const counts = el('dl', '', { class: 'overview-counts' });
-  for (const [name, value] of [['To do', todo], ['In progress', inProgress], ['Done', done]]) {
-    counts.append(group('', el('dt', name), el('dd', value)));
+  for (const [index, value] of [todo, inProgress, done].entries()) {
+    const label = stages[index];
+    const count = linkButton(String(value), () => openProject(project, 'issues', String(index + 1)));
+    count.setAttribute('aria-label', `${project.name}: ${value} ${label.toLowerCase()} issues`);
+    count.dataset.overviewFocus = project.key + ':' + index;
+    const number = el('dd'); number.append(count);
+    counts.append(group('', el('dt', label), number));
   }
   const total = todo + inProgress + done;
   const progress = total > 0 && el('meter', '', { min: 0, max: total, value: done, 'aria-label': `${done} of ${total} issues done` });
@@ -247,69 +328,175 @@ function overviewProject(entry) {
     linkButton(`${latestActivity.key} · ${latestActivity.summary}`, () => issueDetail(latestActivity.key))) : block('No recorded activity');
   const card = el('li', '', { class: 'panel overview-project' });
   const heading = el('h2');
+  const colorMark = el('span', '', { class: 'project-mark', 'data-color': color, 'aria-hidden': 'true' });
   const projectLink = linkButton(project.name, () => openProject(project));
   projectLink.dataset.overviewFocus = project.key;
   if (latestActivity) activity.lastChild.dataset.overviewFocus = latestActivity.key;
-  heading.append(projectLink);
-  card.append(group('overview-name', el('span', project.key, { class: 'key' }), heading,
-    project.description && el('p', project.description, { class: 'subtle' })), group('overview-work', counts, progress), activity);
+  heading.append(colorMark, projectLink);
+  const attention = group('work-attention',
+    blocked > 0 && el('span', `${blocked} blocked`, { class: 'work-blocked' }),
+    rejected > 0 && el('span', `${rejected} rejected`));
+  const docs = group('project-documents', ...projectDocuments.map(([name, title]) => {
+    const published = documents.includes(name);
+    const button = action(title, () => showProjectDocument(project, name, title, published));
+    button.dataset.overviewFocus = project.key + ':' + name;
+    if (!published) {
+      button.classList.add('document-missing');
+      button.setAttribute('aria-label', title + ' (unpublished)');
+    }
+    return button;
+  }));
+  const options = linkButton('Activity settings', () => projectActivitySettings(entry, archived));
+  options.dataset.overviewFocus = project.key + ':settings';
+  card.append(group('overview-name', group('work-attention', el('span', project.key, { class: 'key' }), attention), heading,
+    project.description && el('p', project.description, { class: 'subtle' }), docs),
+  group('overview-work', counts, progress), group('overview-activity', activity, options));
   return card;
+}
+
+function projectActivityPath(project) { return '/ticket/project/' + encode(project.key) + '/activity-settings'; }
+async function projectActivitySettings(entry, archived) {
+  const { project, color } = entry;
+  const endpoint = projectActivityPath(project);
+  const data = await request(endpoint);
+  async function save(values, keepOpen = false) {
+    await request(endpoint, 'PUT', values);
+    if (!keepOpen) dialog.close();
+    await refresh();
+    if (keepOpen) await projectActivitySettings(entry, archived);
+  }
+  const colors = select([['', 'Default'], ['amber', 'Amber'], ['blue', 'Blue'], ['green', 'Green'], ['rose', 'Rose'], ['violet', 'Violet']], color);
+  const bulk = select(reportingStages, 'done');
+  const hidden = data.archivedIssues.map(issue => group('archived-issue',
+    linkButton(issue.key + ' · ' + issue.summary, () => issueDetail(issue.key)),
+    writable(project) && action('Restore ' + issue.key, () => save({ issue: issue.key, archived: false }, true))));
+  setModal(project.name + ' activity', block('Archiving hides records from Home and its charts. They stay available in Issues and boards.'),
+    project.role === 'admin' && group('stack', form([label('Project color', colors)], 'Save color', () => save({ color: colors.value })),
+      action(archived ? 'Restore project' : 'Archive project', async () => {
+        if (archived || confirm(`Archive ${project.name} from Home?`)) await save({ archived: !archived });
+      })),
+    writable(project) && form([label('Work status', bulk)], 'Archive issues by status', async () => {
+      if (confirm('Archive all issues with this work status from Home?')) await save({ status: bulk.value, archived: true }, true);
+    }),
+    el('h3', 'Archived issues'), hidden.length ? group('stack', ...hidden) : block('No archived issues.'));
+}
+
+async function showProjectDocument(project, name, title, published) {
+  const path = '/ticket/project/' + encode(project.key) + '/documents/' + encode(name);
+  let data;
+  if (published) {
+    try { data = await request(path); }
+    catch (err) { if (err.status !== 404) throw err; }
+  }
+  const canEdit = writable(project);
+  const body = textarea(data?.body || '');
+  body.required = true;
+  body.rows = 12;
+  const editor = form([label('Markdown', body)], 'Publish document', async () => {
+    await request(path, 'PUT', { body: body.value });
+    dialog.close();
+    await refresh();
+    notice(title + ' published');
+  });
+  const edit = el('details');
+  edit.append(el('summary', 'Edit document'), editor);
+  const content = el('article', '', { class: 'project-document' });
+  // The server's Markdown renderer escapes raw HTML.
+  if (data) content.innerHTML = data.html;
+  setModal(project.name + ' · ' + title, data ? content : block('This document hasn’t been published.'),
+    canEdit && (data ? edit : editor));
 }
 
 async function overviewView() {
   const endpoint = '/ticket/projects/overview';
-  let { values } = await request(endpoint);
-  let previous = JSON.stringify(values);
-  const sort = select([['activity', 'Recent activity'], ['open', 'Most open issues'], ['name', 'Project name']], 'activity');
-  const live = el('span', 'Live', { class: 'overview-live' });
-  const list = el('ul', '', { class: 'overview-list', 'aria-label': 'Projects' });
-  const empty = message('No projects are available to your account.');
-  function render() {
+  const fetchOverview = settings => request(query(endpoint, settings.archived ? { archived: true }
+    : settings.chartHidden ? {} : { chart: settings.mode, range: settings.range }));
+  let settings = { ...overviewSettings };
+  let { values, chart } = await fetchOverview(settings);
+  let previous = JSON.stringify({ chart, values });
+  let requestVersion = 0;
+  const sort = select([['activity', 'Recent activity'], ['health', 'Project health'], ['open', 'Most open issues'], ['name', 'Project name']], settings.sort);
+  const connection = el('span', 'Reconnecting…', { class: 'overview-connection', role: 'status', hidden: '' });
+  const list = el('ul', '', { class: 'overview-list', 'aria-label': settings.archived ? 'Archived projects' : 'Projects' });
+  const empty = message(settings.archived ? 'No archived projects.' : 'No projects yet. Create a project or ask an administrator for access.');
+  const graph = activityPanel({ el, group, action, select, label, stages }, settings, async changes => {
+    const next = { ...settings, ...changes };
+    if (await update(next, true)) {
+      Object.assign(settings, changes);
+      Object.assign(overviewSettings, changes);
+      graph.render(chart, values);
+    } else graph.render(chart, values);
+  });
+  function renderProjects() {
     const focused = list.contains(document.activeElement) && document.activeElement.dataset.overviewFocus;
     const sorted = [...values];
     const byName = (a, b) => a.project.name.localeCompare(b.project.name) || a.project.key.localeCompare(b.project.key);
     if (sort.value === 'name') sorted.sort(byName);
+    if (sort.value === 'health') {
+      const needsAttention = entry => entry.blocked + projectDocuments.length - entry.documents.length;
+      sorted.sort((a, b) => needsAttention(b) - needsAttention(a));
+    }
     if (sort.value === 'open') sorted.sort((a, b) => (b.todo + b.inProgress) - (a.todo + a.inProgress) || byName(a, b));
-    list.replaceChildren(...sorted.map(overviewProject));
+    list.replaceChildren(...sorted.map(entry => overviewProject(entry, settings.archived)));
     list.hidden = sorted.length === 0;
     empty.hidden = !list.hidden;
     if (focused) {
       const selector = key => `[data-overview-focus="${CSS.escape(key)}"]`;
-      (list.querySelector(selector(focused)) || list.querySelector(selector(focused.split('-')[0])) || sort).focus({ preventScroll: true });
+      (list.querySelector(selector(focused)) || list.querySelector(selector(focused.split(/[-:]/)[0])) || sort).focus({ preventScroll: true });
     }
   }
-  async function update() {
-    if (!list.isConnected) return;
+  async function update(next, interactive = false) {
+    const version = ++requestVersion;
     try {
-      if (!document.hidden && !dialog.open) {
-        const data = await request(endpoint);
-        if (!list.isConnected) return;
-        live.textContent = 'Live';
-        const snapshot = JSON.stringify(data.values);
-        if (snapshot !== previous && !dialog.open) {
-          const projects = data.values.map(entry => entry.project).sort((a, b) => a.key.localeCompare(b.key));
-          if (JSON.stringify(projects) !== JSON.stringify(state.projects)) setProjects(projects);
-          values = data.values;
-          previous = snapshot;
-          render();
+      const data = await fetchOverview(next);
+      if (!list.isConnected || version !== requestVersion) return false;
+      connection.hidden = true;
+      const snapshot = JSON.stringify(data);
+      if (snapshot !== previous) {
+        const projectsChanged = JSON.stringify(data.values) !== JSON.stringify(values);
+        values = data.values;
+        chart = data.chart;
+        previous = snapshot;
+        if (projectsChanged) {
+          renderProjects();
+          capture.hidden = !values.some(entry => writable(entry.project));
         }
+        if (!interactive) graph.render(chart, values);
       }
+      return true;
     } catch (err) {
-      if (!list.isConnected) return;
+      if (!list.isConnected || version !== requestVersion) return false;
       if (err.status === 401 || err.status === 403) {
         list.replaceChildren();
         await session().catch(error => notice(error.message));
-        return;
+      } else {
+        connection.hidden = false;
+        if (interactive) notice(err.message);
       }
-      live.textContent = 'Reconnecting…';
+      return false;
     }
-    window.setTimeout(update, 5000);
   }
-  sort.onchange = render;
-  render();
-  window.setTimeout(update, 5000);
-  return [title('Projects', state.person.admin && action('New project', newProject, true)),
-    group('overview-controls', live, label('Sort by', sort)), list, empty];
+  async function poll() {
+    if (!list.isConnected) return;
+    if (!document.hidden && !dialog.open && !graph.pending) await update(settings);
+    window.setTimeout(poll, 5000);
+  }
+  sort.onchange = () => {
+    settings.sort = overviewSettings.sort = sort.value;
+    renderProjects();
+  };
+  renderProjects();
+  graph.render(chart, values);
+  window.setTimeout(poll, 5000);
+  const capture = action('Quick add', () => quickAdd(values.map(entry => entry.project)), true);
+  capture.hidden = settings.archived || !values.some(entry => writable(entry.project));
+  graph.node.hidden = settings.archived;
+  const archiveToggle = action(settings.archived ? 'Active projects' : 'Archived projects', () => {
+    overviewSettings.archived = !settings.archived;
+    return refresh();
+  });
+  return [title(settings.archived ? 'Archived projects' : 'Projects', connection, capture, state.person.admin && action('New project', newProject)),
+    graph.node, group('overview-controls', archiveToggle, label('Sort by', sort)), list, empty];
 }
 
 function issueTable(items) {
@@ -321,7 +508,7 @@ function issueTable(items) {
   for (const item of items) {
     const line = el('tr');
     for (const content of [linkButton(item.key, () => issueDetail(item.key)), el('span', item.fields.summary),
-      chip(item.fields.status), el('span', item.fields.assignee?.displayName || 'Unassigned'), el('span', item.fields.priority?.name || '')]) {
+      workChip(item.fields), el('span', item.fields.assignee?.displayName || 'Unassigned'), el('span', item.fields.priority?.name || '')]) {
       const cell = el('td'); cell.append(content); line.append(cell);
     }
     body.append(line);
@@ -368,7 +555,7 @@ async function issuesView() {
     return refresh();
   });
   const result = await request(query(api + '/search/jql', {
-    jql: issueQuery(), fields: 'summary,status,assignee,priority', startAt: state.offset, maxResults: 30,
+    jql: issueQuery(), fields: 'summary,status,assignee,priority,workReport', startAt: state.offset, maxResults: 30,
   }));
   const pages = [];
   if (state.offset > 0) pages.push(action('Previous', () => { state.offset = Math.max(0, state.offset - 30); return refresh(); }));
@@ -392,6 +579,50 @@ function newIssue() {
     const issue = await request(api + '/issue', 'POST', { fields });
     dialog.close(); notice(`${issue.key} created`); await refresh();
   }));
+}
+function quickAdd(available) {
+  const projects = available.filter(project => writable(project));
+  if (!projects.length) return;
+  const preferred = projects.find(project => project.key === state.project?.key) || projects[0];
+  const destination = select(projects.map(project => [project.key, project.name]), preferred.key);
+  const summary = input('', { required: '', maxlength: 500, autofocus: '' });
+  setModal('Quick add', form([label('Summary', summary), label('Project', destination)], 'Create issue', async () => {
+    const issue = await request(api + '/issue', 'POST', {
+      fields: { project: { key: destination.value }, summary: summary.value },
+    });
+    dialog.close();
+    notice(`${issue.key} created`);
+    await refresh();
+  }));
+}
+function workChip(fields) {
+  const status = fields.workReport?.status;
+  if (status === 'blocked') return el('span', 'Blocked', { class: 'chip work-blocked' });
+  if (status === 'rejected') return el('span', 'Rejected', { class: 'chip' });
+  return chip(fields.status);
+}
+function workReportPanel(fields, mayEdit, save) {
+  const report = fields.workReport || {};
+  const status = report.status || ['todo', 'doing', 'done'][Number(fields.status.id) - 1];
+  const summary = group('work-attention', workChip(fields),
+    report.progress != null && el('span', `${report.progress}%`));
+  const blocker = report.blocker && el('p', report.blocker, { class: 'detail-text' });
+  if (!mayEdit) return group('panel stack', summary, blocker);
+  const stage = select(reportingStages, status);
+  const progress = input(report.progress ?? '', { type: 'number', min: '0', max: '100', step: '1' });
+  const reason = textarea(report.blocker || '');
+  reason.maxLength = 2000;
+  const reasonField = label('Blocker', reason);
+  stage.onchange = () => { reasonField.hidden = stage.value !== 'blocked'; };
+  stage.onchange();
+  const editor = el('details', '', { class: 'work-report-editor' });
+  editor.append(el('summary', 'Report progress'), form([
+    group('grid-form', label('Work status', stage), label('Progress (%)', progress)), reasonField,
+  ], 'Save report', () => save({
+    status: stage.value, progress: progress.value === '' ? null : Number(progress.value),
+    blocker: stage.value === 'blocked' ? reason.value : '',
+  })));
+  return group('panel stack', summary, blocker, editor);
 }
 async function issueDetail(key) {
   const path = api + '/issue/' + encode(key);
@@ -440,9 +671,19 @@ async function issueDetail(key) {
   const changes = historyData.values.map(entry => group('comment', el('strong', entry.author?.displayName || 'Unknown'),
     ...entry.items.map(item => block(`${item.field}: ${item.fromString || '—'} → ${item.toString || '—'}`)), el('small', shortDate(entry.created))));
   const history = el('details'); history.append(el('summary', 'Change history'), ...changes);
-  setModal(key, controls, backlog, group('stack comments', el('h3', 'Comments'), ...entries),
+  const report = workReportPanel(f, mayEdit, async workReport => {
+    await request(path, 'PUT', { fields: { workReport } });
+    await refresh(); await issueDetail(key); notice('Work report saved');
+  });
+  const archive = mayEdit && action(f.activityArchived ? 'Restore to activity' : 'Archive from activity', async () => {
+    await request(projectActivityPath(project), 'PUT', { issue: key, archived: !f.activityArchived });
+    dialog.close();
+    await refresh();
+    notice(`${key} ${f.activityArchived ? 'restored to' : 'archived from'} activity`);
+  });
+  setModal(key, report, controls, backlog, group('stack comments', el('h3', 'Comments'), ...entries),
     mayEdit && form([label('Add comment', comment)], 'Post comment', async () => { await request(path + '/comment', 'POST', { body: comment.value }); await issueDetail(key); }),
-    attachments.length && group('stack', el('h3', 'Attachments'), ...attachments), history,
+    attachments.length && group('stack', el('h3', 'Attachments'), ...attachments), history, archive,
     mayEdit && action('Delete issue', async () => {
       if (!confirm(`Delete ${key}?`)) return;
       await request(path, 'DELETE'); dialog.close(); await refresh();

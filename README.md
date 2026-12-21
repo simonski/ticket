@@ -1,6 +1,6 @@
 # ticket (`tk`)
 
-An issue tracker with project activity, Kanban, Scrum and dashboards.
+See live activity across projects, capture work quickly, then open Issues, Kanban, Scrum or dashboards when you need to plan it. The web dashboard and iPhone app share the same Ticket server.
 
 One Go binary provides the CLI, terminal UI, HTTP server and REST API. The server stores data in SQLite.
 
@@ -21,6 +21,7 @@ tk login
 tk project ls
 tk ls
 tk new DEMO "Fix the login bug"
+tk report DEMO-1 -status doing -progress 25
 ```
 
 The setup guide covers sign-in, boards, dashboards and imports. [Ticket setup and API guide](./docs/TICKET_SERVER.md)
@@ -31,6 +32,7 @@ The setup guide covers sign-in, boards, dashboards and imports. [Ticket setup an
 - [Command, server and import guide](./docs/TICKET_SERVER.md)
 - [REST API contract](./internal/ticket/openapi.json)
 - [Developer guide](./docs/DEVELOPER_GUIDE.md)
+- [iPhone app](./docs/TICKET_SERVER.md#iphone-app)
 
 ## Community
 

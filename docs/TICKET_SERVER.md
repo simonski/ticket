@@ -34,9 +34,34 @@ Private projects require membership. Viewers can read, members can update issues
 
 ## Project homepage
 
-**Home** shows every project you can access, with To Do, In Progress and Done counts, a completion bar, and the latest issue activity. It sorts by recent activity by default. You can sort by open work or project name. The visible homepage refreshes every five seconds, so issue changes can move a project up the list. Open a project by name or select its latest issue.
+**Home** shows the latest activity across the projects you can access. Use **Quick add** to create a task with a summary and a project. Select a project name to open its issue list, or select its latest issue to view the details and report progress. The **Issues** workspace contains search, Kanban, Scrum, dashboards and account tools.
 
-Untouched issues imported from Backlog contribute to the counts. The original activity timestamps are absent from the Backlog export, so Ticket records activity for those issues once they are updated in Ticket. The same summaries are available from `GET /ticket/projects/overview`.
+The activity grid counts issues that were created, changed or commented on during each period. Select a cell for counts by current status. **Burndown** shows a project's historical status counts from its retained issue history. Both views offer ranges from three hours to one month. You can hide the chart when you only need the list. The visible homepage refreshes every five seconds.
+
+Untouched issues imported from Backlog contribute to the counts. The original activity timestamps are absent from the Backlog export, so Ticket records activity for those issues once they are updated in Ticket. Deleted issues are absent from the charts. The same summaries are available from `GET /ticket/projects/overview`.
+
+Use **Report progress** in an issue or report from the CLI.
+
+```sh
+tk report DEMO-1 -status blocked -progress 25 -blocker "Waiting for review"
+tk report DEMO-1 -status doing
+```
+
+Blocked work sits in the In Progress workflow column. Rejected work sits in Done. The activity dashboard shows separate blocked and rejected counts. You can sort by project health to bring projects with more blocked issues or missing documents to the top.
+
+Project cards link to README, Spec, Contributors, SDLC and Security documents. Project members can publish Markdown from the web or CLI. Both `SPEC.md` and `SPECIFICATION.md` publish to the Spec slot.
+
+```sh
+tk doc DEMO README.md
+```
+
+Open **Activity settings** on a project to set its colour, archive the project from Home, or archive issues by work status. Open **Archived projects** or the project's activity settings to restore archived work. Project and issue archives affect the activity dashboard and its counts. The records remain available in the Issues workspace.
+
+## iPhone app
+
+Open `ios/Ticket.xcodeproj` in Xcode and run the **Ticket** scheme on iOS 17 or later. The app opens the same dashboard and defaults to `ticket.tail8abb8.ts.net`. Set `TICKET_DASHBOARD_HOST` in `ios/Ticket.xcconfig` for another HTTPS server. Connect to the tailnet before opening a private deployment.
+
+Username and password sign-in works inside the app. If you choose Google sign-in, the app opens the complete sign-in flow in your browser and the resulting Ticket session stays there.
 
 ## Track and plan work
 

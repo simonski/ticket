@@ -7,10 +7,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -33,6 +35,8 @@ Projects and issues
   ls [-project KEY] [-a] [-n LIMIT] [-type TYPE] [-status STATUS]
   count [-project KEY] [-a] | search QUERY | get KEY | new PROJECT SUMMARY | comment KEY TEXT
   update KEY [-title TITLE] [-description TEXT]
+  report KEY [-status todo|doing|blocked|done|rejected] [-progress 0–100] [-blocker TEXT]
+  doc PROJECT FILE
   assign KEY ACCOUNT_ID | unassign KEY | user ls [QUERY]
   transition KEY STATUS_ID | close KEY | reopen KEY | delete KEY
   boards | dashboards | history KEY | request METHOD /path [JSON]
@@ -114,7 +118,7 @@ func runTicketCLI(args []string) error {
 	case "login", "logout", "status", "whoami", "health", "tui", "gui", "-g", "--gui",
 		"projects", "project", "ls", "list", "count", "search", "get", "show", "issue", "add", "new", "create", "bug", "comment",
 		"transition", "active", "close", "complete", "reopen", "open", "history", "delete", "rm", "assign", "unassign", "user",
-		"update", "edit", "boards", "board", "dashboards", "dashboard", "request", "api":
+		"update", "edit", "report", "doc", "boards", "board", "dashboards", "dashboard", "request", "api":
 	default:
 		return fmt.Errorf("no such command %q; use tk help", command)
 	}
@@ -226,6 +230,25 @@ func runTicketCLI(args []string) error {
 			body = args[2]
 		}
 		return c.printResponse(ctx, strings.ToUpper(args[0]), args[1], body)
+	case "doc":
+		if len(args) != 2 {
+			return errors.New("usage: tk doc PROJECT FILE")
+		}
+		file, err := os.Open(args[1]) // #nosec G304 G703 -- The local CLI user explicitly supplies the document path.
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		const limit = 256 << 10
+		body, err := io.ReadAll(io.LimitReader(file, limit+1))
+		if err != nil {
+			return err
+		}
+		if len(body) > limit {
+			return errors.New("document must be at most 256 KiB")
+		}
+		path := "/ticket/project/" + url.PathEscape(args[0]) + "/documents/" + url.PathEscape(filepath.Base(args[1]))
+		return c.printResponse(ctx, http.MethodPut, path, serviceJSON(map[string]string{"body": string(body)}))
 	default:
 		return c.issueCommand(ctx, command, args)
 	}
@@ -478,6 +501,13 @@ func (c serviceClient) issueCommand(ctx context.Context, command string, args []
 		fs.StringVar(&title, "title", "", "issue summary")
 		fs.StringVar(&description, "description", "", "issue description")
 	}
+	var workStatus, blocker string
+	var progress int
+	if command == "report" {
+		fs.StringVar(&workStatus, "status", "", "todo, doing, blocked, done or rejected")
+		fs.StringVar(&blocker, "blocker", "", "reason work is blocked")
+		fs.IntVar(&progress, "progress", 0, "progress from 0 to 100")
+	}
 	if command == "comment" && len(args) > 0 && args[0] == "add" {
 		args = args[1:]
 	}
@@ -529,6 +559,22 @@ func (c serviceClient) issueCommand(ctx context.Context, command string, args []
 			return errors.New("usage: tk update KEY [-title TITLE] [-description TEXT]")
 		}
 		method, payload = http.MethodPut, serviceJSON(map[string]any{"fields": fields})
+	case "report":
+		report := map[string]any{}
+		fs.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "status":
+				report[f.Name] = workStatus
+			case "blocker":
+				report[f.Name] = blocker
+			case "progress":
+				report[f.Name] = progress
+			}
+		})
+		if len(report) == 0 {
+			return errors.New("usage: tk report KEY [-status STATUS] [-progress PERCENT] [-blocker TEXT]")
+		}
+		method, payload = http.MethodPut, serviceJSON(map[string]any{"fields": map[string]any{"workReport": report}})
 	case "transition", "close", "complete", "open", "reopen", "active":
 		status := "1"
 		switch command {
