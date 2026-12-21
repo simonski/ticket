@@ -12,8 +12,9 @@ import (
 )
 
 type BacklogExport struct {
-	Source   string           `json:"source"`
-	Projects []BacklogProject `json:"projects"`
+	Source    string            `json:"source"`
+	Projects  []BacklogProject  `json:"projects"`
+	Documents []BacklogDocument `json:"documents,omitempty"`
 }
 
 type BacklogProject struct {

@@ -5,11 +5,14 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 )
+
+const ProjectDocumentLimit = 1 << 20
 
 const activeIssue = "NOT EXISTS(SELECT 1 FROM issue_monitoring_archive archive WHERE archive.issue=i.id)"
 
@@ -120,14 +123,17 @@ func setIssueActivityArchive(ctx context.Context, tx *sql.Tx, p project, input a
 	return err
 }
 
+var markdownFilename = regexp.MustCompile(`^[A-Z0-9][A-Z0-9_.-]{0,119}\.MD$`)
+
 func projectDocumentName(name string) (string, error) {
-	switch full := strings.ToUpper(strings.TrimSpace(name)); full {
-	case "SPEC.MD":
-		return "SPECIFICATION.MD", nil
-	case "README.MD", "SPECIFICATION.MD", "CONTRIBUTORS.MD", "SDLC.MD", "SECURITY.MD":
-		return full, nil
+	full := strings.ToUpper(strings.TrimSpace(name))
+	if full == "SPEC.MD" {
+		full = "SPECIFICATION.MD"
 	}
-	return "", bad("Choose README.md, SPECIFICATION.md, CONTRIBUTORS.md, SDLC.md or SECURITY.md")
+	if !markdownFilename.MatchString(full) {
+		return "", bad("Choose a Markdown filename")
+	}
+	return full, nil
 }
 
 func (s *Server) getProjectDocument(w http.ResponseWriter, r *http.Request, a actor) error {
@@ -162,8 +168,8 @@ func (s *Server) putProjectDocument(w http.ResponseWriter, r *http.Request, a ac
 	if readErr := readJSON(w, r, &input); readErr != nil {
 		return readErr
 	}
-	if strings.TrimSpace(input.Body) == "" || len(input.Body) > 256<<10 {
-		return bad("Provide a nonempty document up to 256 KiB")
+	if strings.TrimSpace(input.Body) == "" || len(input.Body) > ProjectDocumentLimit {
+		return bad("Provide a nonempty document up to 1 MiB")
 	}
 	ctx := r.Context()
 	err = transaction(ctx, s.db, func(tx *sql.Tx) error {

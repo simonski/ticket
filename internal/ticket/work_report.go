@@ -2,6 +2,7 @@ package ticket
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 )
 
@@ -42,9 +43,15 @@ func applyWorkReport(value any, previous object, status int) (updated object, ta
 				delete(next, field)
 				continue
 			}
-			raw, ok := value.(json.Number)
-			progress, err := raw.Int64()
-			if !ok || err != nil || progress < 0 || progress > 100 {
+			raw := ""
+			if number, ok := value.(json.Number); ok {
+				raw = number.String()
+			}
+			if integer, ok := value.(int); ok {
+				raw = strconv.Itoa(integer)
+			}
+			progress, parseErr := strconv.ParseInt(raw, 10, 64)
+			if parseErr != nil || progress < 0 || progress > 100 {
 				return nil, 0, bad("Work progress must be an integer from 0 to 100")
 			}
 			next[field] = progress

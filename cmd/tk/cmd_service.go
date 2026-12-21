@@ -204,7 +204,21 @@ func defaultServiceURL() string {
 	return "http://127.0.0.1:8080"
 }
 func newServiceClient() (serviceClient, error) {
-	base, err := url.Parse(defaultServiceURL())
+	origin := defaultServiceURL()
+	if os.Getenv("TICKET_URL") == "" {
+		path, err := clientOriginPath()
+		if err != nil {
+			return serviceClient{}, err
+		}
+		if body, readErr := os.ReadFile(path); readErr == nil { // #nosec G304 -- Fixed Ticket client configuration path.
+			if value := strings.TrimSpace(string(body)); value != "" {
+				origin = value
+			}
+		} else if !errors.Is(readErr, os.ErrNotExist) {
+			return serviceClient{}, readErr
+		}
+	}
+	base, err := url.Parse(origin)
 	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || (base.Path != "" && base.Path != "/") ||
 		(base.Scheme != "https" && !(base.Scheme == "http" && (base.Hostname() == "localhost" || base.Hostname() == "127.0.0.1" || base.Hostname() == "::1"))) {
 		return serviceClient{}, errors.New("TICKET_URL must be an HTTPS origin or loopback HTTP origin")
