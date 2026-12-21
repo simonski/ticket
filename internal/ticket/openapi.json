@@ -1,6 +1,6 @@
 {
   "openapi": "3.1.0",
-  "info": {"title":"Ticket HTTP API","version":"0.1.0","description":"Ticket issue tracking, Kanban, Scrum and dashboards. See docs/TICKET_SERVER.md for supported behavior."},
+  "info": {"title":"Ticket HTTP API","version":"0.1.1114","description":"Ticket issue tracking, Kanban, Scrum and dashboards. See docs/TICKET_SERVER.md for supported behavior."},
   "servers": [{"url":"/"}],
   "security": [{"bearer":[]},{"basic":[]},{"browser":[]}],
   "paths": {
