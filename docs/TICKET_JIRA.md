@@ -10,25 +10,37 @@ Build with `make build-dev`. Run with a dedicated SQLite database.
 ./bin/tk jira server --db ./ticket-jira.db --addr 127.0.0.1:8080 --url http://127.0.0.1:8080
 ```
 
-For a new loopback installation, sign in as `admin` with `password`. Ticket opens a restricted setup session and prompts for a new password before granting access. On a tailnet or public HTTPS deployment, set the administrator password from an interactive terminal on the server.
+For a new loopback installation, sign in as `admin` with `password`. Ticket opens a restricted setup session and prompts for a new password before granting access. On a tailnet using Tailscale Serve, you can allow a specific Tailscale user to complete setup with the default credentials. For any HTTPS deployment, you can also set the administrator password from an interactive terminal on the server.
 
 ```sh
 ./bin/tk jira admin-password --db ./ticket-jira.db
 ```
 
-Use a password of at least 15 characters. The command also resets a forgotten administrator password and revokes previous administrator browser sessions. The default password works only for loopback setup. [OWASP authentication guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)
+Use a password of at least 15 characters. The command also resets a forgotten administrator password and revokes previous administrator browser sessions. The default password is available from a loopback browser or from the Tailscale user authorized for setup. [OWASP authentication guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)
 
 Terminate HTTPS with a reverse proxy or your tailnet’s HTTPS service. Point `--url` at the exact HTTPS origin. You can also start the service with `tk server --jira`. Existing deployments can keep using their database path. Use a separate file from the legacy Ticket server.
+
+## Manage sign-in and registration
+
+New installations allow administrator sign-in only. To allow regular accounts, open **Settings**. Enable username sign-in, Google sign-in, or both. The administrator can always sign in with a password.
+
+Registration is a separate setting. **Disabled**, the default, closes new registration. **Manual** sends new accounts for administrator approval. **Automatic** grants access after sign-up. People can create a username account when username sign-in is enabled and registration is open. Google can verify a new identity while registration is disabled, with the account remaining unregistered. Existing deployments retain explicitly saved registration settings.
 
 ## Configure optional Google sign-in
 
 Sign in as the administrator and open **Settings → Google sign-in**. Create a Google Web application OAuth client and register the exact redirect URI shown in Ticket. Enter the client ID and secret, enable Google sign-in, and save. Use an external audience if users from outside your Workspace should be able to verify their identities. Ticket stores the settings in its SQLite database and displays the Google button only while Google sign-in is enabled. [Google OpenID Connect configuration](https://developers.google.com/identity/openid-connect/openid-connect)
 
-Google sign-in verifies identity. In **Settings**, choose how Ticket handles an identity without an active account. **Manual**, the default, creates a pending record for administrator approval. **Automatic** activates the account. **Disabled** keeps it unregistered. Private projects require membership. Viewers can read, members can update issues, and project administrators can manage membership. Instance administrators can create projects and manage registration.
+Private projects require membership. Viewers can read, members can update issues, and project administrators can manage membership. Instance administrators can create projects and manage registration.
+
+## Project homepage
+
+**Home** shows every project you can access, with To Do, In Progress and Done counts, a completion bar, and the latest issue activity. It sorts by recent activity by default. You can sort by open work or project name. The visible homepage refreshes every five seconds, so issue changes can move a project up the list. Open a project by name or select its latest issue.
+
+Untouched issues imported from Backlog contribute to the counts. The original activity timestamps are absent from the Backlog export, so Ticket records activity for those issues once they are updated in Ticket. The same summaries are available from `GET /ticket/projects/overview`.
 
 ## Track and plan work
 
-Create a project from **Issues** or **Administration**. A new project has one Kanban board and one Scrum board. Create and assign issues, use **To Do**, **In Progress** and **Done** to track them, and drag issues between board columns or use the status control. Use rank controls to reorder issues. Board columns show 20 cards at a time, with controls for the previous and next page. In Scrum, add issues to a future sprint, start it, and close it when it ends. Closing a sprint returns unfinished issues to the backlog by default. Its issue list retains a record of the issues in the sprint.
+Create a project from **Home**, **Issues** or **Settings**. A new project has one Kanban board and one Scrum board. Create and assign issues, use **To Do**, **In Progress** and **Done** to track them, and drag issues between board columns or use the status control. Use rank controls to reorder issues. Board columns show 20 cards at a time, with controls for the previous and next page. In Scrum, add issues to a future sprint, start it, and close it when it ends. Closing a sprint returns unfinished issues to the backlog by default. Its issue list retains a record of the issues in the sprint.
 
 Use the search box and status or assignee filters on the Issues page. Switch to **Advanced JQL** for custom queries.
 
@@ -103,6 +115,8 @@ tailscale serve --https=8443 http://127.0.0.1:19080
 
 For a stable name such as `ticket.example.ts.net`, define a Tailscale Service named `ticket` for TCP port 443. Start Ticket with `--url https://ticket.example.ts.net`, then advertise its loopback endpoint using `tailscale serve --service=svc:ticket --https=443 http://127.0.0.1:19080`. Approve the host in the Tailscale Services console and register the new origin’s `/auth/google/callback` URI with Google. [Tailscale Services](https://tailscale.com/docs/features/tailscale-services)
 
+To authorize one Tailscale user to complete initial setup, add `--tailscale-bootstrap-user alice@example.com` to the server command, using the user's Tailscale login. Keep Ticket bound to loopback behind Tailscale Serve. Visit the Ticket URL from a Tailscale device signed in as that user, enter `admin` and `password`, then set a new administrator password. Tailscale adds the user's identity header for user-owned devices. [Tailscale Serve identity headers](https://tailscale.com/docs/features/tailscale-serve)
+
 ## Verification
 
-`go test ./internal/ticket` covers the Jira-style request sequence, project permissions, rankings, sprint state, dashboard visibility, registration, the OpenAPI route inventory and both migrations with fixtures. Exercise deployments with actual Google OAuth credentials and rehearse Jira import against the intended project before cutover.
+`go test ./internal/ticket` covers the Jira-style request sequence, project permissions, project activity summaries, rankings, sprint state, dashboard visibility, registration, the OpenAPI route inventory and both migrations with fixtures. Exercise deployments with actual Google OAuth credentials and rehearse Jira import against the intended project before cutover.

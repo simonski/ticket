@@ -95,6 +95,7 @@ func first(t *testing.T, value any) map[string]any {
 func TestIssueClientAndProjectIsolation(t *testing.T) {
 	f := testServer(t)
 	f.user("admin")
+	f.req("admin", "PUT", "/ticket/admin/registration", object{"mode": "manual"}, 204)
 	member := f.user("member")
 	f.user("visitor")
 	f.req("member", "GET", platform+"/myself", nil, 403)
@@ -294,9 +295,49 @@ func TestSearchTextUpgradeAndRefresh(t *testing.T) {
 	}
 }
 
+func TestUsernameSettingsUpgradePreservesRegistration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v3.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"schema.sql", "search_text.sql", "auth_settings.sql"} {
+		schema, err := embedded.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(schema)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`
+		PRAGMA application_id=1414214146; PRAGMA user_version=3;
+		INSERT INTO settings(key,value) VALUES('registration','manual');
+		UPDATE local_admin_password SET hash='test-admin-hash' WHERE id=1;`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	mode, usernames, err := registrationPolicy(t.Context(), upgraded)
+	if err != nil || mode != "manual" || usernames {
+		t.Fatalf("unexpected upgraded settings: %q, %t, %v", mode, usernames, err)
+	}
+	hash, err := localAdminHash(t.Context(), upgraded)
+	if err != nil || hash != "test-admin-hash" {
+		t.Fatal("administrator password was not preserved", err)
+	}
+}
+
 func TestRegistrationModesAndCredentials(t *testing.T) {
 	f := testServer(t)
 	f.user("admin")
+	f.req("admin", "PUT", "/ticket/admin/registration", object{"mode": "manual"}, 204)
 	pending := f.user("pending")
 	f.req("pending", "GET", platform+"/myself", nil, 403)
 	f.req("admin", "PUT", "/ticket/admin/registration", object{"mode": "disabled"}, 204)

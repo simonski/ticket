@@ -85,7 +85,11 @@ async function request(path, method = 'GET', payload) {
   const response = await fetch(path, options);
   if (response.status === 204) return null;
   const data = await response.json();
-  if (!response.ok) throw new Error(data.errorMessages?.[0] || `Request failed (${response.status})`);
+  if (!response.ok) {
+    const error = new Error(data.errorMessages?.[0] || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 function query(path, args) { return path + '?' + new URLSearchParams(args); }
@@ -113,9 +117,9 @@ async function session() {
     byID('sidebar').hidden = true;
     const signIn = state.person.registration === 'anonymous';
     if (signIn) {
-      const username = input('admin', { required: '', autocomplete: 'username' });
+      const username = input(state.person.usernameEnabled ? '' : 'admin', { required: '', autocomplete: 'username' });
       const password = input('', { type: 'password', required: '', autocomplete: 'current-password', maxlength: 1024 });
-      const local = state.person.adminConfigured || state.person.localSetup;
+      const local = state.person.adminConfigured || state.person.localSetup || state.person.usernameEnabled;
       const login = local && form([label('Username', username), label('Password', password)], 'Sign in', async () => {
         await request('/auth/password', 'POST', { username: username.value, password: password.value });
         password.value = '';
@@ -124,10 +128,12 @@ async function session() {
       const google = state.person.googleEnabled && el('a', 'Sign in with Google', {
         class: 'button', href: '/auth/google' + (location.hash === '#tokens' ? '?view=tokens' : ''),
       });
+      const signup = state.person.signupEnabled && linkButton('Create an account', showUsernameSignup);
       main.replaceChildren(group('panel sign-in', el('h1', 'Sign in to Ticket'),
         state.person.localSetup && block('Use admin / password to set your administrator password.'),
         !local && block('Set the administrator password on the server to enable password sign-in.'),
-        login, google));
+        login, signup, google));
+      if (login) username.focus();
       return;
     }
     if (state.person.registration === 'password-setup') {
@@ -147,8 +153,21 @@ async function session() {
   byID('sidebar').hidden = false;
   await loadProjects();
   const initial = location.hash.slice(1);
-  await go(['issues', 'kanban', 'scrum', 'dashboards', 'tokens', 'admin'].includes(initial) ? initial : 'issues');
+  await go(['issues', 'kanban', 'scrum', 'dashboards', 'tokens', 'admin'].includes(initial) ? initial : 'home');
 }
+function showUsernameSignup() {
+  const username = input('', { required: '', autocomplete: 'username', maxlength: 64 });
+  const password = input('', { required: '', type: 'password', autocomplete: 'new-password', minlength: 15, maxlength: 1024 });
+  const confirm = input('', { required: '', type: 'password', autocomplete: 'new-password', minlength: 15, maxlength: 1024 });
+  setModal('Create an account', form([label('Username', username), label('Password', password), label('Confirm password', confirm)], 'Register', async () => {
+    if (password.value !== confirm.value) throw new Error('Passwords do not match');
+    const account = await request('/auth/register', 'POST', { username: username.value, password: password.value });
+    password.value = confirm.value = '';
+    dialog.close();
+    notice(account.registration === 'pending' ? 'Account requested. An administrator needs to approve it.' : 'Account created. You can now sign in.');
+  }));
+}
+
 function passwordForm(button) {
   const current = input('', { type: 'password', required: '', autocomplete: 'current-password', maxlength: 1024 });
   const next = input('', { type: 'password', required: '', autocomplete: 'new-password', minlength: 15, maxlength: 1024 });
@@ -174,25 +193,30 @@ async function allPages(path, field = 'values', params = {}) {
   }
 }
 async function loadProjects(preferred) {
-  state.projects = await allPages(api + '/project/search');
+  setProjects(await allPages(api + '/project/search'), preferred);
+}
+function setProjects(projects, preferred) {
+  state.projects = projects;
   state.project = state.projects.find(item => item.key === (preferred || state.project?.key)) || state.projects[0] || null;
   const dropdown = byID('project');
   dropdown.replaceChildren(...state.projects.map(item => el('option', item.key + ' · ' + item.name, { value: item.key })));
   dropdown.disabled = !state.project;
   dropdown.value = state.project?.key || '';
-  dropdown.onchange = () => {
-    state.project = state.projects.find(item => item.key === dropdown.value);
-    state.sprint = state.jql = state.text = state.status = state.assignee = '';
-    state.offset = 0;
-    go(state.view).catch(err => notice(err.message));
-  };
+  dropdown.onchange = () => openProject(state.projects.find(item => item.key === dropdown.value), state.view === 'home' ? 'issues' : state.view);
+}
+function openProject(project, view = 'issues') {
+  state.project = project;
+  byID('project').value = project.key;
+  state.sprint = state.jql = state.text = state.status = state.assignee = '';
+  state.offset = 0;
+  return go(view);
 }
 async function go(view) {
   state.view = view;
   const version = ++state.generation;
   history.replaceState(null, '', '#' + view);
   nav.replaceChildren();
-  const destinations = [['issues','Issues'], ['kanban','Kanban'], ['scrum','Scrum'], ['dashboards','Dashboards'], ['tokens','API tokens']];
+  const destinations = [['home','Home'], ['issues','Issues'], ['kanban','Kanban'], ['scrum','Scrum'], ['dashboards','Dashboards'], ['tokens','API tokens']];
   if (state.person.admin) destinations.push(['admin','Settings']);
   for (const [key, text] of destinations) {
     const button = action(text, () => go(key));
@@ -200,7 +224,7 @@ async function go(view) {
     nav.append(button);
   }
   main.replaceChildren(block('Loading…'));
-  const renderer = { issues: issuesView, kanban: () => boardView('kanban'), scrum: () => boardView('scrum'), dashboards: dashboardView, tokens: tokenView, admin: adminView }[view];
+  const renderer = { home: overviewView, issues: issuesView, kanban: () => boardView('kanban'), scrum: () => boardView('scrum'), dashboards: dashboardView, tokens: tokenView, admin: adminView }[view];
   try {
     const content = await renderer();
     if (version === state.generation) main.replaceChildren(...content);
@@ -209,6 +233,85 @@ async function go(view) {
   }
 }
 const refresh = () => go(state.view);
+const activityDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+function overviewProject(entry) {
+  const { project, todo, inProgress, done, latestActivity } = entry;
+  const counts = el('dl', '', { class: 'overview-counts' });
+  for (const [name, value] of [['To do', todo], ['In progress', inProgress], ['Done', done]]) {
+    counts.append(group('', el('dt', name), el('dd', value)));
+  }
+  const total = todo + inProgress + done;
+  const progress = total > 0 && el('meter', '', { min: 0, max: total, value: done, 'aria-label': `${done} of ${total} issues done` });
+  const activity = latestActivity ? group('overview-activity',
+    el('time', activityDate.format(new Date(latestActivity.updated)), { datetime: latestActivity.updated }),
+    linkButton(`${latestActivity.key} · ${latestActivity.summary}`, () => issueDetail(latestActivity.key))) : block('No recorded activity');
+  const card = el('li', '', { class: 'panel overview-project' });
+  const heading = el('h2');
+  const projectLink = linkButton(project.name, () => openProject(project));
+  projectLink.dataset.overviewFocus = project.key;
+  if (latestActivity) activity.lastChild.dataset.overviewFocus = latestActivity.key;
+  heading.append(projectLink);
+  card.append(group('overview-name', el('span', project.key, { class: 'key' }), heading,
+    project.description && el('p', project.description, { class: 'subtle' })), group('overview-work', counts, progress), activity);
+  return card;
+}
+
+async function overviewView() {
+  const endpoint = '/ticket/projects/overview';
+  let { values } = await request(endpoint);
+  let previous = JSON.stringify(values);
+  const sort = select([['activity', 'Recent activity'], ['open', 'Most open issues'], ['name', 'Project name']], 'activity');
+  const live = el('span', 'Live', { class: 'overview-live' });
+  const list = el('ul', '', { class: 'overview-list', 'aria-label': 'Projects' });
+  const empty = message('No projects are available to your account.');
+  function render() {
+    const focused = list.contains(document.activeElement) && document.activeElement.dataset.overviewFocus;
+    const sorted = [...values];
+    const byName = (a, b) => a.project.name.localeCompare(b.project.name) || a.project.key.localeCompare(b.project.key);
+    if (sort.value === 'name') sorted.sort(byName);
+    if (sort.value === 'open') sorted.sort((a, b) => (b.todo + b.inProgress) - (a.todo + a.inProgress) || byName(a, b));
+    list.replaceChildren(...sorted.map(overviewProject));
+    list.hidden = sorted.length === 0;
+    empty.hidden = !list.hidden;
+    if (focused) {
+      const selector = key => `[data-overview-focus="${CSS.escape(key)}"]`;
+      (list.querySelector(selector(focused)) || list.querySelector(selector(focused.split('-')[0])) || sort).focus({ preventScroll: true });
+    }
+  }
+  async function update() {
+    if (!list.isConnected) return;
+    try {
+      if (!document.hidden && !dialog.open) {
+        const data = await request(endpoint);
+        if (!list.isConnected) return;
+        live.textContent = 'Live';
+        const snapshot = JSON.stringify(data.values);
+        if (snapshot !== previous && !dialog.open) {
+          const projects = data.values.map(entry => entry.project).sort((a, b) => a.key.localeCompare(b.key));
+          if (JSON.stringify(projects) !== JSON.stringify(state.projects)) setProjects(projects);
+          values = data.values;
+          previous = snapshot;
+          render();
+        }
+      }
+    } catch (err) {
+      if (!list.isConnected) return;
+      if (err.status === 401 || err.status === 403) {
+        list.replaceChildren();
+        await session().catch(error => notice(error.message));
+        return;
+      }
+      live.textContent = 'Reconnecting…';
+    }
+    window.setTimeout(update, 5000);
+  }
+  sort.onchange = render;
+  render();
+  window.setTimeout(update, 5000);
+  return [title('Projects', state.person.admin && action('New project', newProject, true)),
+    group('overview-controls', live, label('Sort by', sort)), list, empty];
+}
+
 function issueTable(items) {
   const table = el('table');
   const head = el('thead'), row = el('tr');
@@ -554,7 +657,11 @@ async function adminView() {
     notice('Google sign-in settings saved.');
   }));
   const mode = select([['manual','Manual'],['automatic','Automatic'],['disabled','Disabled']],registration.mode);
-  const registrationForm = form([label('Registration mode',mode)],'Save mode',async()=>{ await request('/ticket/admin/registration','PUT',{mode:mode.value}); notice('Registration mode saved'); });
+  const usernames = input('',{type:'checkbox'}); usernames.checked = registration.usernameEnabled;
+  const registrationForm = form([label('Enable username sign-in for regular accounts',usernames),label('Registration mode',mode)],'Save sign-in settings',async()=>{
+    await request('/ticket/admin/registration','PUT',{mode:mode.value,usernameEnabled:usernames.checked});
+    notice('Sign-in settings saved.');
+  });
   const people = registration.accounts.map(person => group('panel actions',el('strong',person.displayName),block(person.emailAddress || ''),
     block(person.registration), !person.admin && action(person.registration === 'active' ? 'Suspend' : 'Approve',async()=>{
       await request('/ticket/admin/accounts/' + person.accountId,'PUT',{state:person.registration === 'active' ? 'suspended' : 'active'}); await refresh();
