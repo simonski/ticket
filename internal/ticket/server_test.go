@@ -547,7 +547,7 @@ func TestCloudImportThroughAPI(t *testing.T) {
 	if w.Code != 200 || w.Body.String() != "file" {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	previous, err := ImportCloud(context.Background(), f.db, CloudSource{Site: j.source.Site, Project: j.source.Project}, true)
+	previous, err := ImportSource(context.Background(), f.db, SourceImport{URL: j.source.Site + "/browse/" + j.source.Project}, true)
 	if err != nil || !previous.AlreadyImported || !previous.DryRun || previous.Attachments != report.Attachments {
 		t.Fatalf("repeat import should return the saved report without cloud credentials: %+v %v", previous, err)
 	}

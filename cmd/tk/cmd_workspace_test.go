@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -64,5 +65,36 @@ func TestRunWorkspaceClientWorkflow(t *testing.T) {
 		if !strings.Contains(out, value) {
 			t.Errorf("CLI output missing %q", value)
 		}
+	}
+}
+
+func TestWorkspaceImportCommandDetectsProvider(t *testing.T) {
+	transport := http.DefaultTransport
+	http.DefaultTransport = workspaceLoopback{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Host != "api.github.com" || r.Header.Get("Authorization") != "Bearer fixture" {
+			t.Fatal("expected GitHub authentication")
+		}
+		var body string
+		switch r.URL.Path {
+		case "/repos/team/repo":
+			body = `{"id":1,"name":"Repo"}`
+		case "/repos/team/repo/issues":
+			body = `[{"id":8,"number":1,"title":"Imported issue","state":"open"}]`
+		default:
+			t.Fatalf("unexpected source path %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(body))
+	})}
+	t.Cleanup(func() { http.DefaultTransport = transport })
+	t.Setenv("TICKET_GITHUB_TOKEN", "fixture")
+	database := filepath.Join(t.TempDir(), "workspace.db")
+	output := captureStdout(t, func() {
+		if err := run([]string{"workspace", "import", "--source", "https://github.com/team/repo", "--db", database, "--dry-run"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var report ticket.ImportReport
+	if err := json.Unmarshal([]byte(output), &report); err != nil || !report.DryRun || report.Issues != 1 {
+		t.Fatalf("import report %s: %v", output, err)
 	}
 }

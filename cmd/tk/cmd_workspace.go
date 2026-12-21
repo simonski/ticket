@@ -31,7 +31,7 @@ Server and data
   server [--db ticket-workspace.db] [--addr 127.0.0.1:8080] [--url https://tk.example.com]
   admin-password [--db ticket-workspace.db]
   migrate-ticket --source backup.db [--db ticket-workspace.db] [--dry-run]
-  import-cloud --site https://NAME.atlassian.net --project KEY [--db ticket-workspace.db] [--dry-run]
+  import --source HTTPS_PROJECT_URL [--type PROVIDER] [--project KEY] [--key KEY] [--db ticket-workspace.db] [--dry-run]
   export-backlog --url HTTPS_ORIGIN --file backlog.json
   import-backlog [--url HTTPS_ORIGIN | --source backlog.json] [--db ticket-workspace.db] [--dry-run]
 
@@ -51,7 +51,7 @@ func runWorkspace(args []string) error {
 		return serveWorkspace(args[1:])
 	case "admin-password":
 		return setWorkspaceAdminPassword(args[1:])
-	case "migrate-ticket", "import-cloud":
+	case "migrate-ticket", "import":
 		return runWorkspaceImport(args[0], args[1:])
 	case "export-backlog", "import-backlog":
 		return runWorkspaceBacklog(args[0], args[1:])
@@ -248,24 +248,31 @@ func runWorkspaceImport(command string, args []string) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	dbPath := flags.String("db", defaultWorkspaceDatabase(), "destination SQLite database")
 	dry := flags.Bool("dry-run", false, "validate the import and roll back changes")
-	var source, site, project *string
-	if command == "migrate-ticket" {
-		source = flags.String("source", "", "path to Ticket SQLite backup")
+	var source string
+	var options ticket.SourceImport
+	migrate := command == "migrate-ticket"
+	if migrate {
+		flags.StringVar(&source, "source", "", "path to Ticket SQLite backup")
 	} else {
-		site = flags.String("site", "", "Atlassian Cloud origin")
-		project = flags.String("project", "", "source project key")
+		flags.StringVar(&source, "source", "", "HTTPS project URL")
+		flags.StringVar(&options.Type, "type", "", "source type when the URL is ambiguous: github or gitlab")
+		flags.StringVar(&options.Project, "project", "", "project key if the URL specifies only the site")
+		flags.StringVar(&options.Key, "key", "", "destination project key for GitHub or GitLab")
 	}
 	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
 		return err
 	}
 	if flags.NArg() != 0 {
 		return errors.New("unexpected import arguments")
 	}
-	if source != nil {
-		if *source == "" {
-			return errors.New("--source is required")
-		}
-		if err := distinctWorkspaceDatabases(*source, *dbPath); err != nil {
+	if strings.TrimSpace(source) == "" {
+		return errors.New("--source is required")
+	}
+	if migrate {
+		if err := distinctWorkspaceDatabases(source, *dbPath); err != nil {
 			return err
 		}
 	}
@@ -277,10 +284,13 @@ func runWorkspaceImport(command string, args []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	var report ticket.ImportReport
-	if source != nil {
-		report, err = ticket.ImportTicket(ctx, db, *source, *dry)
+	if migrate {
+		report, err = ticket.ImportTicket(ctx, db, source, *dry)
 	} else {
-		report, err = ticket.ImportCloud(ctx, db, ticket.CloudSource{Site: *site, Project: *project, Email: os.Getenv("TICKET_CLOUD_EMAIL"), Token: os.Getenv("TICKET_CLOUD_API_TOKEN")}, *dry)
+		options.URL = source
+		options.CloudEmail, options.CloudToken = os.Getenv("TICKET_CLOUD_EMAIL"), os.Getenv("TICKET_CLOUD_API_TOKEN")
+		options.GitHubToken, options.GitLabToken = os.Getenv("TICKET_GITHUB_TOKEN"), os.Getenv("TICKET_GITLAB_TOKEN")
+		report, err = ticket.ImportSource(ctx, db, options, *dry)
 	}
 	if err != nil {
 		return err

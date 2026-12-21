@@ -75,14 +75,31 @@ tk workspace migrate-ticket --source ticket-backup.db --db ticket-workspace.db -
 tk workspace migrate-ticket --source ticket-backup.db --db ticket-workspace.db
 ```
 
-For Atlassian Cloud, set `TICKET_CLOUD_EMAIL` and `TICKET_CLOUD_API_TOKEN` to a read-capable account's credentials, and rehearse importing one project.
+### Import issues from a hosted project
+
+Run `tk workspace import --source <HTTPS URL>`. Ticket detects Jira Cloud, GitHub and GitLab from the URL.
+
+| Source | Example URL | Credentials |
+| --- | --- | --- |
+| Jira Cloud | `https://example.atlassian.net/browse/DEMO` | `TICKET_CLOUD_EMAIL` and `TICKET_CLOUD_API_TOKEN` |
+| GitHub Issues | `https://github.com/org/repo/issues` | `TICKET_GITHUB_TOKEN` for private repositories or higher rate limits |
+| GitLab Issues | `https://gitlab.com/group/subgroup/project/-/issues` | `TICKET_GITLAB_TOKEN` for private projects or higher rate limits |
+
+For a Jira site URL without a project key, pass `--project DEMO`. For a self-managed host whose URL is ambiguous, pass `--type gitlab` or `--type github`. GitLab URLs containing `/-/issues` identify the provider on self-managed hosts as well. Set `--key` to choose the destination project key for GitHub and GitLab, for example when the generated key already exists.
 
 ```sh
-tk workspace import-cloud --site https://example.atlassian.net --project DEMO --db ticket-workspace.db --dry-run
-tk workspace import-cloud --site https://example.atlassian.net --project DEMO --db ticket-workspace.db
+tk workspace import --source https://example.atlassian.net/browse/DEMO --db ticket-workspace.db --dry-run
+tk workspace import --source https://github.com/org/repo/issues --db ticket-workspace.db --dry-run
+tk workspace import --source https://gitlab.com/group/project/-/issues --db ticket-workspace.db --dry-run
 ```
 
-Each import reports projects, issues, memberships, identities, comments, links, history and attachments, plus exclusions. A dry run rolls back imported records. Successful runs record a one-time marker in the destination. A repeat cloud import returns the saved report without contacting the source site. Cloud imports create private projects and preserve custom-field values and version or component references present on issues. They skip issues with an issue security level, restricted comments and links whose target is outside the imported project. Attachments are staged in a private temporary directory and are limited to 32 MiB per file and 256 MiB per run. The importer removes the staging directory when it exits normally. Source site configuration and Ticket-specific releases, agents, documents, time entries and workflow rules need a separate export. New cloud imports expose the upstream issue ID as `fields.ticketSource.sourceIssueId`. Compare the report to the source before cutover.
+Review the report before repeating the command without `--dry-run`. The dry run rolls back imported records. A successful import creates a private project and records a one-time marker. Repeating an import of the same project returns its saved report. Use a token with read access to the source project.
+
+GitHub and GitLab imports preserve issue numbers, descriptions, labels, timestamps, authors, the primary assignee and comments. Open issues map to To Do and closed issues to Done. GitHub pull requests and GitLab confidential issues and internal or system notes are skipped. Repository issue imports cover issue records and comments. Attachments, change history, and issue links are outside that scope. [GitHub Issues API](https://docs.github.com/en/rest/issues/issues), [GitLab Issues API](https://docs.gitlab.com/api/issues/), [GitLab Notes API](https://docs.gitlab.com/api/notes/)
+
+Jira imports also preserve custom-field values, version and component references, and supported links, history and attachments. They skip issues with an issue security level, restricted comments and links outside the imported project. Attachments are staged in a private temporary directory and are limited to 32 MiB per file and 256 MiB per run. The importer removes the staging directory when it exits normally. Source site configuration, releases, agents, documents, time entries and workflow rules require a separate export.
+
+All three providers expose the upstream issue ID as `fields.ticketSource.sourceIssueId`.
 
 Imported identities preserve authorship and assignment. After the corresponding users verify their Google identity and register, review and link identities in **Administration**. Restoring imported Ticket project memberships is an explicit choice when linking.
 
