@@ -13,16 +13,16 @@ import (
 	"github.com/simonski/ticket/internal/ticket"
 )
 
-type jiraLoopback struct{ handler http.Handler }
+type workspaceLoopback struct{ handler http.Handler }
 
-func (l jiraLoopback) RoundTrip(r *http.Request) (*http.Response, error) {
+func (l workspaceLoopback) RoundTrip(r *http.Request) (*http.Response, error) {
 	recorder := httptest.NewRecorder()
 	l.handler.ServeHTTP(recorder, r)
 	return recorder.Result(), nil
 }
 
-func TestRunJiraClientWorkflow(t *testing.T) {
-	db, err := ticket.Open(filepath.Join(t.TempDir(), "ticket-jira.db"))
+func TestRunWorkspaceClientWorkflow(t *testing.T) {
+	db, err := ticket.Open(filepath.Join(t.TempDir(), "ticket-workspace.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,17 +41,17 @@ func TestRunJiraClientWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	transport := http.DefaultTransport
-	http.DefaultTransport = jiraLoopback{handler: server}
+	http.DefaultTransport = workspaceLoopback{handler: server}
 	t.Cleanup(func() { http.DefaultTransport = transport })
 	t.Setenv("TICKET_URL", "https://ticket.test")
 	t.Setenv("TICKET_TOKEN", token)
 	commands := [][]string{
-		{"jira", "request", "POST", "/rest/api/3/project", `{"key":"CLI","name":"Command line"}`},
-		{"jira", "create", "CLI", "Created from the CLI"},
-		{"jira", "issue", "CLI-1"},
-		{"jira", "comment", "CLI-1", "A comment from the CLI"},
-		{"jira", "transition", "CLI-1", "2"},
-		{"jira", "search", `project = CLI AND status = "In Progress"`},
+		{"workspace", "request", "POST", "/rest/api/3/project", `{"key":"CLI","name":"Command line"}`},
+		{"workspace", "create", "CLI", "Created from the CLI"},
+		{"workspace", "issue", "CLI-1"},
+		{"workspace", "comment", "CLI-1", "A comment from the CLI"},
+		{"workspace", "transition", "CLI-1", "2"},
+		{"workspace", "search", `project = CLI AND status = "In Progress"`},
 	}
 	out := captureStdout(t, func() {
 		for _, args := range commands {

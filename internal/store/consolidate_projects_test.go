@@ -87,7 +87,7 @@ func TestConsolidatedProjectAgentModelRoundTrip(t *testing.T) {
 	p, err := CreateProjectWithParams(ctx, db, ProjectCreateParams{
 		Title: "P", Prefix: "PRT",
 		AgentModelProvider: "anthropic", AgentModelName: "claude",
-		Attrs: Attrs{"jira": "X-1"},
+		Attrs: Attrs{"external_key": "X-1"},
 	})
 	if err != nil {
 		t.Fatalf("CreateProjectWithParams() error = %v", err)
@@ -99,7 +99,7 @@ func TestConsolidatedProjectAgentModelRoundTrip(t *testing.T) {
 	if got.AgentModelProvider != "anthropic" || got.AgentModelName != "claude" {
 		t.Fatalf("agent-model fields not round-tripped: %+v", got)
 	}
-	if got.Attrs.GetString("jira") != "X-1" {
+	if got.Attrs.GetString("external_key") != "X-1" {
 		t.Fatalf("extra attr lost: %#v", got.Attrs)
 	}
 	if _, dup := got.Attrs["agent_model_provider"]; dup {

@@ -12,7 +12,7 @@ import (
 	"github.com/simonski/ticket/internal/ticket"
 )
 
-func runJiraBacklog(command string, args []string) error {
+func runWorkspaceBacklog(command string, args []string) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	origin := flags.String("url", "", "Backlog dashboard origin (defaults to BACKLOG_URL)")
 	var output, source, database *string
@@ -21,7 +21,7 @@ func runJiraBacklog(command string, args []string) error {
 		output = flags.String("file", "", "new JSON export file")
 	} else {
 		source = flags.String("source", "", "read a Backlog export instead of the live server")
-		database = flags.String("db", defaultJiraDatabase(), "destination SQLite database")
+		database = flags.String("db", defaultWorkspaceDatabase(), "destination SQLite database")
 		dryRun = flags.Bool("dry-run", false, "compare data and roll back imported rows")
 	}
 	if err := flags.Parse(args); err != nil {

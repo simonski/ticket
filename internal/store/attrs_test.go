@@ -85,7 +85,7 @@ func TestProjectAttrsRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	db, _ := attrsTestDB(t)
 
-	bag := Attrs{"jira_key": "ABC-1", "config": map[string]any{"x": float64(1)}}
+	bag := Attrs{"external_key": "ABC-1", "config": map[string]any{"x": float64(1)}}
 	p, err := CreateProjectWithParams(ctx, db, ProjectCreateParams{Title: "P", Prefix: "PX", Attrs: bag})
 	if err != nil {
 		t.Fatalf("CreateProjectWithParams() error = %v", err)

@@ -39,7 +39,7 @@ func TestProjectOverviewVisibilityCountsAndActivity(t *testing.T) {
 	}
 	rows := keys("admin", "PRIVATE", "VISIBLE", "EMPTY", "IMPORT")
 	if date := rows[0].(map[string]any)["latestActivity"].(map[string]any)["updated"]; date != "2000-01-31T23:00:00.000Z" {
-		t.Fatalf("Jira activity timestamp = %v", date)
+		t.Fatalf("Cloud activity timestamp = %v", date)
 	}
 	rows = keys("member", "VISIBLE", "IMPORT")
 	visible := rows[0].(map[string]any)

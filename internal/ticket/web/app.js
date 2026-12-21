@@ -344,11 +344,11 @@ function issueQuery() {
 async function issuesView() {
   const top = title(state.project?.name || 'Issues', writable() && action('Create issue', newIssue, true), state.person.admin && action('New project', newProject));
   if (!state.project) return [top, message('Create a project or ask an administrator for access.')];
-  const jql = input(state.jql || projectJQL(), { placeholder: 'Search with JQL' });
+  const jql = input(state.jql || projectJQL(), { placeholder: 'Enter a query' });
   const text = input(state.text, { placeholder: 'Issue key, summary or description', maxlength: 500 });
   const status = select([['','Any status'], ...stages.map((value, index) => [index + 1,value])], state.status);
   const assignee = select([['','Any assignee'],['me','Assigned to me'],['empty','Unassigned']], state.assignee);
-  const controls = state.advancedSearch ? [label('JQL search', jql)] : [
+  const controls = state.advancedSearch ? [label('Query', jql)] : [
     label('Search', text), label('Status', status), label('Assignee', assignee),
   ];
   const find = form(controls, 'Search', () => {
@@ -358,7 +358,7 @@ async function issuesView() {
     return refresh();
   });
   find.className = 'search';
-  const toggle = linkButton(state.advancedSearch ? 'Simple search' : 'Advanced JQL', () => {
+  const toggle = linkButton(state.advancedSearch ? 'Simple search' : 'Advanced search', () => {
     if (!state.advancedSearch && !state.jql) {
       Object.assign(state, { text: text.value.trim(), status: status.value, assignee: assignee.value });
       state.jql = issueQuery();
@@ -596,7 +596,7 @@ async function newDashboard() {
   const name = input('',{required:''}), jql = input(issueQuery());
   const filter = select([['','Create a filter'], ...filters.map(item => [item.id,item.name])]);
   const shared = input('',{type:'checkbox'});
-  setModal('New dashboard', form([label('Name',name),label('Saved filter',filter),label('JQL for a new filter',jql),label('Share dashboard and new filter',shared)],'Create dashboard',async()=>{
+  setModal('New dashboard', form([label('Name',name),label('Saved filter',filter),label('Query for a new filter',jql),label('Share dashboard and new filter',shared)],'Create dashboard',async()=>{
     const entry = filter.value ? { id:filter.value } : await request(api + '/filter','POST',{ name:name.value,jql:jql.value,shared:shared.checked });
     const result = await request(api + '/dashboard','POST',{name:name.value,filterId:entry.id,shared:shared.checked});
     state.dashboard = result.id; dialog.close(); await refresh();
@@ -611,7 +611,7 @@ async function editDashboard(dashboard) {
   const contents = [label('Name',name),label('Saved filter',filter),label('Share dashboard',shared)];
   const jql = input(selected?.jql || '');
   const owned = selected?.owner?.accountId === state.person.accountId;
-  if (owned) contents.push(label('JQL for the current filter',jql));
+  if (owned) contents.push(label('Query for the current filter',jql));
   const path = api + '/dashboard/' + dashboard.id;
   setModal('Edit dashboard',form(contents,'Save dashboard',async()=>{
     if (owned && jql.value !== selected.jql) await request(api + '/filter/' + selected.id,'PUT',{jql:jql.value});
