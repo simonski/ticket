@@ -161,6 +161,10 @@ test('the CLI and browser use the same projects and issues', async ({ page }) =>
   expect(JSON.parse(tk(['request', 'GET', '/rest/api/3/myself'])).accountId).toBe('local-admin');
   tk(['delete', 'BETA-1']);
   expect(tk(['count', '-project', 'BETA']).trim()).toBe('0');
+  const first = JSON.parse(tk(['task', '-project', 'ALPHA', '-id', 'browser-report', '-title', 'Browser report'])).values[0];
+  const second = JSON.parse(tk(['task', '-project', 'ALPHA', '-id', 'browser-report', '-status', 'blocked', '-progress', '50'])).values[0];
+  expect(second.key).toBe(first.key);
+  expect(JSON.parse(tk(['task', 'get', '-project', 'ALPHA', '-id', 'browser-report'])).fields.workReport.progress).toBe(50);
   tk(['logout'], { TICKET_TOKEN: '' });
   await avatar.click();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();

@@ -16,13 +16,14 @@ func runServiceBacklog(command string, args []string) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	origin := flags.String("url", "", "Backlog dashboard origin (defaults to BACKLOG_URL)")
 	var output, source, database *string
-	var dryRun *bool
+	var dryRun, reconcile *bool
 	if command == "export-backlog" {
 		output = flags.String("file", "", "new JSON export file")
 	} else {
 		source = flags.String("source", "", "read a Backlog export instead of the live server")
 		database = flags.String("db", defaultServiceDatabase(), "destination SQLite database")
 		dryRun = flags.Bool("dry-run", false, "compare data and roll back imported rows")
+		reconcile = flags.Bool("reconcile", false, "match an existing Backlog import by stable source IDs")
 	}
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -67,6 +68,16 @@ func runServiceBacklog(command string, args []string) error {
 		return err
 	}
 	defer db.Close()
+	if *reconcile {
+		if *source == "" {
+			return errors.New("--reconcile requires an explicit --source snapshot")
+		}
+		report, reconcileErr := ticket.ReconcileBacklog(ctx, db, export, *dryRun)
+		if reconcileErr != nil {
+			return reconcileErr
+		}
+		return printJSON(report)
+	}
 	report, err := ticket.ImportBacklog(ctx, db, export, *dryRun)
 	if err != nil {
 		return err

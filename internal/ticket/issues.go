@@ -528,15 +528,7 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request, a actor) er
 		if i.Summary == "" {
 			return bad("Summary is required")
 		}
-		var sequence int64
-		if queryErr := tx.QueryRowContext(ctx, "UPDATE projects SET sequence=sequence+1 WHERE id=? RETURNING sequence", projectInTx.ID).Scan(&sequence); queryErr != nil {
-			return queryErr
-		}
-		i.Key = projectInTx.Key + "-" + id(sequence)
-		timestamp := now()
-		return tx.QueryRowContext(ctx, `INSERT INTO issues(key,project,summary,description,kind,status,priority,assignee,reporter,parent,rank,created,updated,extra)
-			VALUES(?,?,?,?,?,?,?,NULLIF(?,''),?,NULLIF(?,0),COALESCE((SELECT MAX(rank)+1 FROM issues WHERE project=?),1),?,?,?) RETURNING id`,
-			i.Key, projectInTx.ID, i.Summary, i.Description, i.Kind, i.Status, i.Priority, i.Assignee, a.ID, i.Parent, projectInTx.ID, timestamp, timestamp, i.Extra).Scan(&i.ID)
+		return insertIssue(ctx, tx, projectInTx, &i, a.ID)
 	})
 	if err != nil {
 		return err
@@ -544,6 +536,18 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request, a actor) er
 	writeJSON(w, 201, object{"id": id(i.ID), "key": i.Key, "self": s.config.BaseURL + platform + "/issue/" + id(i.ID)})
 	return nil
 }
+func insertIssue(ctx context.Context, tx *sql.Tx, p project, i *issue, reporter string) error {
+	var sequence int64
+	if queryErr := tx.QueryRowContext(ctx, "UPDATE projects SET sequence=sequence+1 WHERE id=? RETURNING sequence", p.ID).Scan(&sequence); queryErr != nil {
+		return queryErr
+	}
+	i.Key = p.Key + "-" + id(sequence)
+	timestamp := now()
+	return tx.QueryRowContext(ctx, `INSERT INTO issues(key,project,summary,description,kind,status,priority,assignee,reporter,parent,rank,created,updated,extra)
+		VALUES(?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),NULLIF(?,0),COALESCE((SELECT MAX(rank)+1 FROM issues WHERE project=?),1),?,?,?) RETURNING id`,
+		i.Key, p.ID, i.Summary, i.Description, i.Kind, i.Status, i.Priority, i.Assignee, reporter, i.Parent, p.ID, timestamp, timestamp, i.Extra).Scan(&i.ID)
+}
+
 func (s *Server) getIssue(w http.ResponseWriter, r *http.Request, a actor) error {
 	ctx, ref := r.Context(), r.PathValue("issue")
 	p, err := findIssueProject(ctx, s.db, a, ref)
@@ -627,21 +631,25 @@ func (s *Server) mutateIssue(r *http.Request, a actor, input issueInput) error {
 		if err != nil {
 			return err
 		}
-		changes, err := applyFields(ctx, tx, p, &i, input)
-		if err != nil {
-			return err
-		}
-		if len(changes) == 0 {
-			return nil
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE issues SET summary=?,description=?,kind=?,status=?,priority=?,assignee=NULLIF(?,''),parent=NULLIF(?,0),extra=?,updated=? WHERE id=?`,
-			i.Summary, i.Description, i.Kind, i.Status, i.Priority, i.Assignee, i.Parent, i.Extra, now(), i.ID)
-		if err != nil {
-			return err
-		}
-		return history(ctx, tx, i.ID, a.ID, changes)
+		return updateIssue(ctx, tx, p, &i, input, a.ID)
 	})
 }
+func updateIssue(ctx context.Context, tx *sql.Tx, p project, i *issue, input issueInput, author string) error {
+	changes, err := applyFields(ctx, tx, p, i, input)
+	if err != nil {
+		return err
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE issues SET summary=?,description=?,kind=?,status=?,priority=?,assignee=NULLIF(?,''),parent=NULLIF(?,0),extra=?,updated=? WHERE id=?`,
+		i.Summary, i.Description, i.Kind, i.Status, i.Priority, i.Assignee, i.Parent, i.Extra, now(), i.ID)
+	if err != nil {
+		return err
+	}
+	return history(ctx, tx, i.ID, author, changes)
+}
+
 func (s *Server) editIssue(w http.ResponseWriter, r *http.Request, a actor) error {
 	var body issueInput
 	if err := readJSON(w, r, &body); err != nil {

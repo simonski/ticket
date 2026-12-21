@@ -336,7 +336,9 @@ function overviewProject(entry, archived) {
   const attention = group('work-attention',
     blocked > 0 && el('span', `${blocked} blocked`, { class: 'work-blocked' }),
     rejected > 0 && el('span', `${rejected} rejected`));
-  const docs = group('project-documents', ...projectDocuments.map(([name, title]) => {
+  const extraDocs = documents.filter(name => !projectDocuments.some(([known]) => known === name));
+  const shortcuts = [...projectDocuments, ...extraDocs.map(name => [name, name.slice(0, -3)])];
+  const docs = group('project-documents', ...shortcuts.map(([name, title]) => {
     const published = documents.includes(name);
     const button = action(title, () => showProjectDocument(project, name, title, published));
     button.dataset.overviewFocus = project.key + ':' + name;
@@ -433,7 +435,7 @@ async function overviewView() {
     const byName = (a, b) => a.project.name.localeCompare(b.project.name) || a.project.key.localeCompare(b.project.key);
     if (sort.value === 'name') sorted.sort(byName);
     if (sort.value === 'health') {
-      const needsAttention = entry => entry.blocked + projectDocuments.length - entry.documents.length;
+      const needsAttention = entry => entry.blocked + projectDocuments.filter(([name]) => !entry.documents.includes(name)).length;
       sorted.sort((a, b) => needsAttention(b) - needsAttention(a));
     }
     if (sort.value === 'open') sorted.sort((a, b) => (b.todo + b.inProgress) - (a.todo + a.inProgress) || byName(a, b));

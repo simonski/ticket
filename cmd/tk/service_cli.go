@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"text/tabwriter"
 
+	"github.com/simonski/ticket/internal/ticket"
+
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -31,12 +33,14 @@ Connection
   Use -json for structured list output.
 
 Projects and issues
-  project ls | project get KEY | project new KEY NAME
+  project ls | project get KEY | project new KEY NAME | project resolve | project repo KEY REMOTE
   ls [-project KEY] [-a] [-n LIMIT] [-type TYPE] [-status STATUS]
   count [-project KEY] [-a] | search QUERY | get KEY | new PROJECT SUMMARY | comment KEY TEXT
   update KEY [-title TITLE] [-description TEXT]
   report KEY [-status todo|doing|blocked|done|rejected] [-progress 0–100] [-blocker TEXT]
   doc PROJECT FILE
+  task [-project KEY] -id ID [-title TITLE] [-status STATUS] [-progress PERCENT]
+  task get [-project KEY] -id ID | snapshot [-project KEY] [-file FILE]
   assign KEY ACCOUNT_ID | unassign KEY | user ls [QUERY]
   transition KEY STATUS_ID | close KEY | reopen KEY | delete KEY
   boards | dashboards | history KEY | request METHOD /path [JSON]
@@ -44,14 +48,15 @@ Projects and issues
 Server and data
   server [--db PATH] [--addr ADDRESS] [--url HTTPS_ORIGIN]
   admin-password [--db PATH] | migrate-ticket --source FILE [--db PATH]
+  harness-setup --db PATH --projects KEY[,KEY]
   import --source HTTPS_PROJECT_URL [--type PROVIDER] [--project KEY] [--key KEY] [--db PATH] [--dry-run]
   export-backlog --url HTTPS_ORIGIN --file FILE
-  import-backlog [--url HTTPS_ORIGIN | --source FILE] [--db PATH] [--dry-run]
+  import-backlog [--url HTTPS_ORIGIN | --source FILE] [--db PATH] [--dry-run] [--reconcile]
 
   version | upgrade | help
 `
 
-const serviceProjectUsage = "Usage: tk project ls | get KEY | new KEY NAME"
+const serviceProjectUsage = "Usage: tk project ls | get KEY | new KEY NAME | resolve | repo KEY REMOTE"
 const serviceIssueUsage = "Usage: tk ls [-project KEY] [-a] [-n LIMIT] [-type TYPE] [-status STATUS]"
 
 func runTicketCLI(args []string) error {
@@ -84,6 +89,8 @@ func runTicketCLI(args []string) error {
 		return runUpgrade(args)
 	case "server":
 		return serveTicket(args)
+	case "harness-setup":
+		return setupHarness(args)
 	case "admin-password":
 		return setTicketAdminPassword(args)
 	case "migrate-ticket", "import":
@@ -118,7 +125,7 @@ func runTicketCLI(args []string) error {
 	case "login", "logout", "status", "whoami", "health", "tui", "gui", "-g", "--gui",
 		"projects", "project", "ls", "list", "count", "search", "get", "show", "issue", "add", "new", "create", "bug", "comment",
 		"transition", "active", "close", "complete", "reopen", "open", "history", "delete", "rm", "assign", "unassign", "user",
-		"update", "edit", "report", "doc", "boards", "board", "dashboards", "dashboard", "request", "api":
+		"update", "edit", "report", "doc", "task", "snapshot", "boards", "board", "dashboards", "dashboard", "request", "api":
 	default:
 		return fmt.Errorf("no such command %q; use tk help", command)
 	}
@@ -230,6 +237,8 @@ func runTicketCLI(args []string) error {
 			body = args[2]
 		}
 		return c.printResponse(ctx, strings.ToUpper(args[0]), args[1], body)
+	case "task", "snapshot":
+		return c.reportingCommand(ctx, command, args)
 	case "doc":
 		if len(args) != 2 {
 			return errors.New("usage: tk doc PROJECT FILE")
@@ -239,13 +248,13 @@ func runTicketCLI(args []string) error {
 			return err
 		}
 		defer file.Close()
-		const limit = 256 << 10
+		const limit = ticket.ProjectDocumentLimit
 		body, err := io.ReadAll(io.LimitReader(file, limit+1))
 		if err != nil {
 			return err
 		}
 		if len(body) > limit {
-			return errors.New("document must be at most 256 KiB")
+			return errors.New("document must be at most 1 MiB")
 		}
 		path := "/ticket/project/" + url.PathEscape(args[0]) + "/documents/" + url.PathEscape(filepath.Base(args[1]))
 		return c.printResponse(ctx, http.MethodPut, path, serviceJSON(map[string]string{"body": string(body)}))
@@ -351,6 +360,26 @@ func (c serviceClient) projects(ctx context.Context, args []string, jsonOutput b
 			return errors.New("usage: tk project get KEY")
 		}
 		return c.printResponse(ctx, http.MethodGet, serviceREST+"/project/"+url.PathEscape(args[1]), "")
+	case "resolve":
+		if len(args) != 1 {
+			return errors.New("usage: tk project resolve")
+		}
+		key, err := c.reportingProject(ctx, "")
+		if err == nil {
+			fmt.Println(key)
+		}
+		return err
+	case "repo":
+		if len(args) != 3 {
+			return errors.New("usage: tk project repo KEY REMOTE")
+		}
+		remote, err := ticket.RepositoryIdentity(args[2])
+		if err != nil {
+			return err
+		}
+		endpoint := "/ticket/project/" + url.PathEscape(args[1]) + "/repository"
+		return c.printResponse(ctx, http.MethodPut, endpoint, serviceJSON(map[string]string{"remote": "ssh://" + remote}))
+
 	case "new", "create", "add":
 		fs := flag.NewFlagSet("project new", flag.ContinueOnError)
 		key := fs.String("prefix", "", "project key")

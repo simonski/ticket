@@ -166,3 +166,21 @@ To authorize one Tailscale user to complete initial setup, add `--tailscale-boot
 ## Verification
 
 `go test ./internal/ticket` covers the REST issue lifecycle, project permissions, activity summaries, ranking, sprints, dashboards, registration, the OpenAPI route inventory, database migration, and import fixtures for Jira Cloud, GitHub, GitLab and Backlog. Exercise deployments with actual Google OAuth credentials and rehearse imports against the intended project before cutover.
+
+## Report from a harness
+
+Link the project's Git origin once with `tk project repo KEY REMOTE`. `tk project resolve` uses `TICKET_PROJECT` when set, then looks for an exact Git-origin match among visible projects. Pass `-project KEY` to override the selection. When multiple projects share a remote, choose the key explicitly.
+
+```sh
+tk task -id release-check -title "Check the release" -status doing
+tk task -id release-check -status blocked -progress 40 -blocker "Waiting for test access"
+tk task get -id release-check
+```
+
+Ticket keys remain usable in ordinary issue commands. A stable task ID belongs to one project. Retrying a report for that ID updates the same issue. To report a batch, pass a JSON array to `tk snapshot -file FILE`, or use `-file -` for stdin. Ticket applies the batch in one transaction. Rejection requires an explicit `rejected` status. A snapshot leaves omitted tasks and omitted fields as they were.
+
+The [Ticket skill](../.agents/skills/ticket/SKILL.md) contains the agent workflow. Harnesses can use ordinary Ticket API tokens. On the Ticket server host, the database operator can also run `TICKET_URL=ORIGIN tk harness-setup --db PATH --projects KEY[,KEY] --default` to install a 90-day credential for the non-admin local harness account. It has member access to the selected projects. The optional `--default` saves the origin for the local client. Set `TICKET_URL` explicitly on another host and sign in with an account or token authorized for that host.
+
+For the final Backlog cutover, `tk import-backlog --source FILE --db PATH --reconcile --dry-run` compares a full source snapshot against its prior import. Repeat without `--dry-run` to apply it. Reconciliation reuses the Backlog project and task IDs, preserves Ticket edits and issue keys, and carries archives and project documents when the snapshot includes them. Keep a verified SQLite backup of Backlog for archived records and historical timing detail.
+
+Build the full snapshot with `python3 scripts/backlog-cutover-snapshot.py ACTIVE_EXPORT BACKUP FULL_EXPORT`. Use a `tk export-backlog` JSON export for `ACTIVE_EXPORT` and a verified Backlog SQLite backup for `BACKUP`. The full snapshot includes archived records and published Markdown. Rehearse the import against a copy of the Ticket database before upgrading the live database.
