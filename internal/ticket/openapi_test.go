@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -373,6 +374,69 @@ func TestOpenAPIHTTPContract(t *testing.T) {
 		if !seen[pattern] {
 			t.Errorf("no successful contract request for %s", pattern)
 		}
+	}
+}
+
+func TestOpenAPICredentialLifecycle(t *testing.T) {
+	c := loadAPIContract(t)
+	f := testServer(t)
+	admin := f.user("admin")
+	f.user("member")
+	credential := func(kind, name string, ttl time.Duration) string {
+		t.Helper()
+		value, err := f.s.addCredential(t.Context(), admin, kind, name, ttl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	const myself = "/rest/api/3/myself"
+	const tokens = "/ticket/tokens"
+	const revoked = tokens + "/release-test"
+	const logout = "/auth/logout"
+	origin := f.s.config.BaseURL
+	session := credential("session", "browser", time.Hour)
+	apiToken := credential("api", "release-test", time.Hour)
+	expiredSession := credential("session", "expired-browser", -time.Minute)
+	expiredToken := credential("api", "expired-api", -time.Minute)
+	tests := []struct {
+		name, method, path, cookie, bearer, origin string
+		status                                     int
+	}{
+		{"valid session", "GET", myself, session, "", "", 200},
+		{"valid API token", "GET", myself, "", apiToken, "", 200},
+		{"expired session", "GET", myself, expiredSession, "", "", 401},
+		{"expired API token", "GET", myself, "", expiredToken, "", 401},
+		{"member cannot read admin settings", "GET", "/ticket/admin/google", "", f.tokens["member"], "", 403},
+		{"API token cannot issue credentials", "POST", tokens, "", apiToken, "", 403},
+		{"browser write requires origin", "DELETE", revoked, session, "", "", 403},
+		{"browser write requires matching scheme", "DELETE", revoked, session, "", "http://tk.example.test", 403},
+		{"browser write requires matching host", "DELETE", revoked, session, "", "https://other.example.test", 403},
+		{"same-origin revocation", "DELETE", revoked, session, "", origin, 204},
+		{"revoked API token", "GET", myself, "", apiToken, "", 401},
+		{"logout requires origin", "POST", logout, session, "", "", 403},
+		{"same-origin logout", "POST", logout, session, "", origin, 204},
+		{"logged-out session", "GET", myself, session, "", "", 401},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(tc.method, tc.path, nil)
+			if tc.cookie != "" {
+				r.AddCookie(&http.Cookie{Name: sessionCookie, Value: tc.cookie})
+			}
+			if tc.bearer != "" {
+				r.Header.Set("Authorization", "Bearer "+tc.bearer)
+			}
+			if tc.origin != "" {
+				r.Header.Set("Origin", tc.origin)
+			}
+			w := httptest.NewRecorder()
+			f.s.ServeHTTP(w, r)
+			if w.Code != tc.status {
+				t.Fatalf("%s %s returned %d, want %d: %s", tc.method, tc.path, w.Code, tc.status, w.Body.String())
+			}
+			c.check(r.Pattern, r, w, nil)
+		})
 	}
 }
 

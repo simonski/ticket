@@ -2,8 +2,14 @@
 
 ## Supported versions
 
-Security fixes are generally made on the `main` branch and included in the next
-release.
+Ticket supports the current stable server, CLI, and Go module release. The
+current iOS build is supported against that server release. Security fixes land
+on `main` and are published in a new stable release. Older releases, including
+`v0.1.1028`, should be upgraded. [Current release](https://github.com/simonski/ticket/releases/latest)
+
+The project maintainer owns vulnerability triage and emergency releases. If a
+backup maintainer has been assigned, record the handoff in the private advisory.
+See the [maintenance and compatibility runbook](../docs/HOMEBREW_TAP_SETUP.md#security-maintenance).
 
 ## Reporting a vulnerability
 
