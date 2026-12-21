@@ -3,30 +3,30 @@
 class Ticket < Formula
   desc "A local-first ticket system for engineers — epics, stories, bugs, requirements, decisions"
   homepage "https://github.com/simonski/ticket"
-  version "0.1.1094"
+  version "0.1.1113"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/simonski/homebrew-tap/releases/download/ticket-v0.1.1094/tk_0.1.1094_darwin_arm64.tar.gz"
-      sha256 "1c07418ce557a2c07a1e3e69ec2e7e7463f45fd19a7bdafbaa3e48574247c54f"
+      url "https://github.com/simonski/homebrew-tap/releases/download/ticket-v0.1.1113/tk_0.1.1113_darwin_arm64.tar.gz"
+      sha256 "01dd7de0c5bb535eecd49dae2b1146715376189440e5a0d03bfef616d08264ba"
     end
 
     on_intel do
-      url "https://github.com/simonski/homebrew-tap/releases/download/ticket-v0.1.1094/tk_0.1.1094_darwin_amd64.tar.gz"
-      sha256 "6356cf7b27226b8c496d4830158da62b5bd362d5c2e48e83907a89c19daa38a6"
+      url "https://github.com/simonski/homebrew-tap/releases/download/ticket-v0.1.1113/tk_0.1.1113_darwin_amd64.tar.gz"
+      sha256 "a799fa6d714776a81e967113188f3dae25d2ee9b3c7f78b9e4840b337efde9b1"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/simonski/homebrew-tap/releases/download/ticket-v0.1.1094/tk_0.1.1094_linux_arm64.tar.gz"
-      sha256 "190686af1d16604e89a92e17c7e2966ce0637080f55d57ba62247c68a89a9ad0"
+      url "https://github.com/simonski/homebrew-tap/releases/download/ticket-v0.1.1113/tk_0.1.1113_linux_arm64.tar.gz"
+      sha256 "dc6b1056aba62f24278e99db0fcc6858a21659bb81744363716bd5d41333ceef"
     end
 
     on_intel do
-      url "https://github.com/simonski/homebrew-tap/releases/download/ticket-v0.1.1094/tk_0.1.1094_linux_amd64.tar.gz"
-      sha256 "7b28cd83e43604e0b6a2e05dcbd1ab30dbb0da242c912fa7aaea01bd648490aa"
+      url "https://github.com/simonski/homebrew-tap/releases/download/ticket-v0.1.1113/tk_0.1.1113_linux_amd64.tar.gz"
+      sha256 "ccf1a64035c496788ec1bc2d0d9433b3a0ce63bfd6a2b6ce287d96b19925829b"
     end
   end
 
@@ -35,6 +35,6 @@ class Ticket < Formula
   end
 
   test do
-    assert_match "0.1.1094", shell_output("#{bin}/tk version")
+    assert_match "0.1.1113", shell_output("#{bin}/tk version")
   end
 end
