@@ -14,6 +14,6 @@ make up
 make logs
 ```
 
-To apply a new release, run `docker compose --env-file .env pull ticket` and then `make up`. When upgrading the old deployment bundle, run `docker compose --env-file .env up -d --remove-orphans` once to remove its Watchtower sidecar.
+To apply a new release, set `TICKET_IMAGE` in `.env` to the verified image index digest from the release. Run `docker compose --env-file .env pull ticket`, then `make up`. Confirm the container is healthy and `docker inspect` reports the expected image reference. Record that digest for rollback. When upgrading the old deployment bundle, run `docker compose --env-file .env up -d --remove-orphans` once to remove its Watchtower sidecar.
 
 To import a backup from the previous schema, run `tk migrate-ticket` with a distinct destination file and verify the import before deploying it. [Server guide](../docs/TICKET_SERVER.md)

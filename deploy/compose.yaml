@@ -1,6 +1,6 @@
 services:
   ticket:
-    image: ghcr.io/simonski/ticket:latest
+    image: ${TICKET_IMAGE:-ghcr.io/simonski/ticket@sha256:1d50e62458f76c061334af50935fc26eba3316731f0bc3378feb1b202d3a2308}
     user: "${TICKET_UID:?Set TICKET_UID}:${TICKET_GID:?Set TICKET_GID}"
     environment:
       TICKET_DATA_DIR: /data

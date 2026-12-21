@@ -10,8 +10,9 @@ setup:
 		echo ".env already exists."; \
 	fi
 	@mkdir -p ./data
-	@uid=$$(docker run --rm --entrypoint sh ghcr.io/simonski/ticket:latest -c 'id -u ticket'); \
-	gid=$$(docker run --rm --entrypoint sh ghcr.io/simonski/ticket:latest -c 'id -g ticket'); \
+	@image=$$($(COMPOSE) config --images) && \
+	uid=$$(docker run --rm --entrypoint sh "$$image" -c 'id -u ticket') && \
+	gid=$$(docker run --rm --entrypoint sh "$$image" -c 'id -g ticket') && \
 	sudo chown -R $$uid:$$gid ./data; \
 	sudo chmod 750 ./data; \
 	echo "data/ owned by $$uid:$$gid"
