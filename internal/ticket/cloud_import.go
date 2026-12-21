@@ -15,27 +15,27 @@ import (
 	"time"
 )
 
-type JiraSource struct{ Site, Project, Email, Token string }
+type CloudSource struct{ Site, Project, Email, Token string }
 
-type jiraImporter struct {
+type cloudImporter struct {
 	client          *http.Client
-	source          JiraSource
+	source          CloudSource
 	bundle          importBundle
 	accounts        map[string]bool
 	stagingDir      string
 	attachmentBytes int64
 }
 
-func ImportJira(ctx context.Context, db *sql.DB, source JiraSource, preview bool) (ImportReport, error) {
+func ImportCloud(ctx context.Context, db *sql.DB, source CloudSource, preview bool) (ImportReport, error) {
 	site, err := url.Parse(source.Site)
 	if err != nil || site.Scheme != "https" || !strings.HasSuffix(strings.ToLower(site.Hostname()), ".atlassian.net") || site.User != nil || site.Port() != "" ||
 		(site.Path != "" && site.Path != "/") || site.RawQuery != "" || site.Fragment != "" {
-		return ImportReport{}, errors.New("Jira Cloud site must be an https://NAME.atlassian.net origin")
+		return ImportReport{}, errors.New("Atlassian Cloud site must be an https://NAME.atlassian.net origin")
 	}
 	source.Site = "https://" + strings.ToLower(site.Hostname())
 	source.Project = strings.ToUpper(strings.TrimSpace(source.Project))
 	if !projectKey.MatchString(source.Project) {
-		return ImportReport{}, errors.New("provide a Jira project key")
+		return ImportReport{}, errors.New("provide a source project key")
 	}
 	key := source.Site + "/" + source.Project
 	previous, lookupErr := previousImport(ctx, db, key, preview)
@@ -43,14 +43,14 @@ func ImportJira(ctx context.Context, db *sql.DB, source JiraSource, preview bool
 		return previous, lookupErr
 	}
 	if source.Email == "" || source.Token == "" {
-		return ImportReport{}, errors.New("provide a Jira project key, email and API token")
+		return ImportReport{}, errors.New("provide a source project key, email and API token")
 	}
 	stagingDir, err := os.MkdirTemp("", "ticket-import-*")
 	if err != nil {
 		return ImportReport{}, err
 	}
 	defer os.RemoveAll(stagingDir)
-	j := jiraImporter{
+	j := cloudImporter{
 		client: &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		source: source, accounts: map[string]bool{}, stagingDir: stagingDir, bundle: importBundle{source: key, warnings: []string{
 			"The imported project is private. Review project access and reconcile imported author identities before inviting users.",
@@ -61,7 +61,7 @@ func ImportJira(ctx context.Context, db *sql.DB, source JiraSource, preview bool
 	}
 	return storeImport(ctx, db, j.bundle, preview)
 }
-func (j *jiraImporter) get(ctx context.Context, path string, params url.Values) (io.ReadCloser, error) {
+func (j *cloudImporter) get(ctx context.Context, path string, params url.Values) (io.ReadCloser, error) {
 	u := j.source.Site + platform + path
 	if len(params) > 0 {
 		u += "?" + params.Encode()
@@ -77,11 +77,11 @@ func (j *jiraImporter) get(ctx context.Context, path string, params url.Values) 
 	}
 	if res.StatusCode != 200 {
 		_ = res.Body.Close()
-		return nil, fmt.Errorf("Jira GET %s returned %s", path, res.Status)
+		return nil, fmt.Errorf("Cloud GET %s returned %s", path, res.Status)
 	}
 	return res.Body, nil
 }
-func (j *jiraImporter) read(ctx context.Context, path string, query url.Values, data any) error {
+func (j *cloudImporter) read(ctx context.Context, path string, query url.Values, data any) error {
 	body, err := j.get(ctx, path, query)
 	if err != nil {
 		return err
@@ -93,17 +93,17 @@ func (j *jiraImporter) read(ctx context.Context, path string, query url.Values, 
 		return err
 	}
 	if len(raw) > limit {
-		return fmt.Errorf("Jira response for %s exceeded the import size limit", path)
+		return fmt.Errorf("Cloud response for %s exceeded the import size limit", path)
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if err = dec.Decode(data); err != nil {
-		return fmt.Errorf("Jira GET %s: %w", path, err)
+		return fmt.Errorf("Cloud GET %s: %w", path, err)
 	}
 	return nil
 }
 
-func (j *jiraImporter) stageAttachment(ctx context.Context, attachmentID string, limit int64) (stagedPath string, size int64, err error) {
+func (j *cloudImporter) stageAttachment(ctx context.Context, attachmentID string, limit int64) (stagedPath string, size int64, err error) {
 	body, err := j.get(ctx, "/attachment/content/"+attachmentID, url.Values{"redirect": {"false"}})
 	if err != nil {
 		return "", 0, err
@@ -117,7 +117,7 @@ func (j *jiraImporter) stageAttachment(ctx context.Context, attachmentID string,
 	size, copyErr := io.Copy(file, io.LimitReader(body, limit+1))
 	closeErr := file.Close()
 	if copyErr == nil && size > limit {
-		copyErr = errors.New("Jira attachment exceeded the import size limit")
+		copyErr = errors.New("Cloud attachment exceeded the import size limit")
 	}
 	if stageErr := errors.Join(copyErr, closeErr); stageErr != nil {
 		_ = os.Remove(stagedPath)
@@ -126,9 +126,9 @@ func (j *jiraImporter) stageAttachment(ctx context.Context, attachmentID string,
 	return stagedPath, size, nil
 }
 
-type jiraUser struct{ AccountID, EmailAddress, DisplayName string }
+type cloudUser struct{ AccountID, EmailAddress, DisplayName string }
 
-func (j *jiraImporter) person(user jiraUser) string {
+func (j *cloudImporter) person(user cloudUser) string {
 	if user.AccountID == "" {
 		return ""
 	}
@@ -139,7 +139,7 @@ func (j *jiraImporter) person(user jiraUser) string {
 	return user.AccountID
 }
 
-type jiraIssue struct {
+type cloudIssue struct {
 	ID, Key string
 	Fields  map[string]json.RawMessage
 }
@@ -149,20 +149,20 @@ func decodeField[T any](fields map[string]json.RawMessage, key string) T {
 	_ = json.Unmarshal(fields[key], &value)
 	return value
 }
-func (j *jiraImporter) download(ctx context.Context) error {
+func (j *cloudImporter) download(ctx context.Context) error {
 	var p struct{ ID, Key, Name, Description string }
 	if err := j.read(ctx, "/project/"+j.source.Project, nil, &p); err != nil {
 		return err
 	}
 	if p.ID == "" || p.Key != j.source.Project {
-		return errors.New("Jira returned an unexpected project")
+		return errors.New("The cloud API returned an unexpected project")
 	}
 	j.bundle.projects = []importProject{{source: p.ID, key: p.Key, name: p.Name, description: p.Description, private: true}}
 	query := url.Values{"jql": {"project = " + p.Key + " ORDER BY Rank ASC"}, "maxResults": {"50"}, "fields": {"*all"}}
 	seen := map[string]bool{}
 	for {
 		var data struct {
-			Issues        []jiraIssue
+			Issues        []cloudIssue
 			IsLast        bool
 			NextPageToken string
 		}
@@ -178,16 +178,16 @@ func (j *jiraImporter) download(ctx context.Context) error {
 			break
 		}
 		if seen[data.NextPageToken] {
-			return errors.New("Jira repeated a search pagination token")
+			return errors.New("The cloud API repeated a search pagination token")
 		}
 		seen[data.NextPageToken] = true
 		query.Set("nextPageToken", data.NextPageToken)
 	}
 	return nil
 }
-func (j *jiraImporter) issue(ctx context.Context, project string, source jiraIssue) error {
+func (j *cloudImporter) issue(ctx context.Context, project string, source cloudIssue) error {
 	if !issueKey.MatchString(source.Key) || number(source.ID) < 1 {
-		return errors.New("Jira returned an invalid issue ID or key")
+		return errors.New("The cloud API returned an invalid issue ID or key")
 	}
 	f := source.Fields
 	if security := string(f["security"]); security != "" && security != "null" {
@@ -214,7 +214,7 @@ func (j *jiraImporter) issue(ctx context.Context, project string, source jiraIss
 	if kind.Subtask {
 		name = "Subtask"
 	}
-	extra := object{"ticketSource": object{"jiraId": source.ID, "status": status.Name}}
+	extra := object{"ticketSource": object{"sourceIssueId": source.ID, "status": status.Name}}
 	for field, value := range f {
 		if strings.HasPrefix(field, "customfield_") || field == "labels" || field == "components" || field == "fixVersions" || field == "timetracking" {
 			extra[field] = value
@@ -228,8 +228,8 @@ func (j *jiraImporter) issue(ctx context.Context, project string, source jiraIss
 	_ = json.Unmarshal(f["parent"], &parent)
 	j.bundle.issues = append(j.bundle.issues, importIssue{
 		source: source.Key, key: source.Key, project: project, summary: decodeField[string](f, "summary"), description: desc, kind: name,
-		priority: importPriority(decodeField[named](f, "priority").Name), status: n, assignee: j.person(decodeField[jiraUser](f, "assignee")),
-		reporter: j.person(decodeField[jiraUser](f, "reporter")), parent: parent.Key, created: decodeField[string](f, "created"),
+		priority: importPriority(decodeField[named](f, "priority").Name), status: n, assignee: j.person(decodeField[cloudUser](f, "assignee")),
+		reporter: j.person(decodeField[cloudUser](f, "reporter")), parent: parent.Key, created: decodeField[string](f, "created"),
 		updated: decodeField[string](f, "updated"), extra: jsonText(extra),
 	})
 	for _, l := range decodeField[[]struct {
@@ -249,7 +249,7 @@ func (j *jiraImporter) issue(ctx context.Context, project string, source jiraIss
 		Size                   int64
 	}](f, "attachment") {
 		if number(item.ID) < 1 {
-			return errors.New("Jira returned an invalid attachment ID")
+			return errors.New("The cloud API returned an invalid attachment ID")
 		}
 		remaining := int64(256<<20) - j.attachmentBytes
 		if item.Size > maxAttachment || item.Size > remaining || remaining <= 0 {
@@ -266,7 +266,7 @@ func (j *jiraImporter) issue(ctx context.Context, project string, source jiraIss
 	resource := "/issue/" + source.ID
 	if err := j.paged(ctx, resource+"/comment", "comments", func(value json.RawMessage) error {
 		var c struct {
-			Author     jiraUser
+			Author     cloudUser
 			Body       json.RawMessage
 			Created    string
 			Visibility *struct{}
@@ -288,7 +288,7 @@ func (j *jiraImporter) issue(ctx context.Context, project string, source jiraIss
 	}
 	return j.paged(ctx, resource+"/changelog", "values", func(value json.RawMessage) error {
 		var h struct {
-			Author  jiraUser
+			Author  cloudUser
 			Items   json.RawMessage
 			Created string
 		}
@@ -296,13 +296,13 @@ func (j *jiraImporter) issue(ctx context.Context, project string, source jiraIss
 			return err
 		}
 		if !json.Valid(h.Items) {
-			return errors.New("invalid Jira changelog content")
+			return errors.New("invalid cloud changelog content")
 		}
 		j.bundle.history = append(j.bundle.history, importHistory{source.Key, j.person(h.Author), string(h.Items), h.Created})
 		return nil
 	})
 }
-func (j *jiraImporter) paged(ctx context.Context, path, property string, each func(json.RawMessage) error) error {
+func (j *cloudImporter) paged(ctx context.Context, path, property string, each func(json.RawMessage) error) error {
 	for offset := 0; ; {
 		var payload map[string]json.RawMessage
 		if err := j.read(ctx, path, url.Values{"startAt": {id(int64(offset))}, "maxResults": {"100"}}, &payload); err != nil {

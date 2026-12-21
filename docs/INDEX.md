@@ -2,11 +2,11 @@
 
 Start with the [README](../README.md). This folder holds the deeper docs, grouped below.
 
-## Jira-style Ticket
+## Ticket workspace
 
-- [Setup and usage](./TICKET_JIRA.md) covers the live homepage, sign-in, boards, dashboards, imports and tailnet deployment.
-- [Product and API plan](./TICKET_JIRA_PLAN.md) records the compatibility goals and release scope.
-- [OpenAPI contract](../internal/ticket/openapi.json) describes the endpoints served by `tk jira server`.
+- [Setup and usage](./TICKET_WORKSPACE.md) covers the live homepage, sign-in, boards, dashboards, imports and tailnet deployment.
+- [Product and API plan](./TICKET_WORKSPACE_PLAN.md) records the compatibility goals and release scope.
+- [OpenAPI contract](../internal/ticket/openapi.json) describes the endpoints served by `tk workspace server`.
 
 ## Getting started with Classic Ticket
 - [QUICKSTART](./QUICKSTART.md) — install, set up, and the daily workflow.

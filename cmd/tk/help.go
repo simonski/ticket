@@ -527,7 +527,7 @@ func renderRootUsage() string {
 	b.WriteString("  Verbs: ls, new, get, update, rm (consistent across commands)\n\n")
 	commandRows := [][2]string{
 		{"ticket", "Manage tickets (ls, new, get, update, rm, state, assign, close)"},
-		{"jira", "Run Ticket or connect to its Jira-style issue tracking API"},
+		{"workspace", "Run Ticket or connect to its issue tracking API"},
 		{"action", "Manage action tickets (create, update, comment, complete, assign)"},
 		{"idea", "Capture and refine requirements (ls, new, get, shape, accept, reject)"},
 		{"project", "Manage projects (ls, new, get, use, rm, repo)"},

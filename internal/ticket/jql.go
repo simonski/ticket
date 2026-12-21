@@ -47,13 +47,13 @@ func (p *jqlParser) accept(value string) bool {
 }
 func parseJQL(source, actor string) (jqlQuery, error) {
 	if len(source) > 8192 {
-		return jqlQuery{}, bad("JQL is too long")
+		return jqlQuery{}, bad("The query is too long")
 	}
 	p := jqlParser{actor: actor}
 	for text := strings.TrimSpace(source); text != ""; {
 		match := jqlToken.FindString(text)
 		if match == "" {
-			return jqlQuery{}, bad("Unexpected JQL near " + text)
+			return jqlQuery{}, bad("Unexpected query near " + text)
 		}
 		p.tokens = append(p.tokens, strings.TrimSpace(match))
 		text = strings.TrimSpace(text[len(match):])
@@ -75,7 +75,7 @@ func parseJQL(source, actor string) (jqlQuery, error) {
 			name := strings.ToLower(p.take())
 			field, ok := jqlFields[name]
 			if !ok {
-				return q, bad("Unsupported JQL sort field " + name)
+				return q, bad("Unsupported query sort field " + name)
 			}
 			direction := "ASC"
 			if p.accept("desc") {
@@ -91,7 +91,7 @@ func parseJQL(source, actor string) (jqlQuery, error) {
 		q.order = strings.Join(append(parts, "i.id ASC"), ",")
 	}
 	if p.peek() != "" {
-		return q, bad("Unexpected JQL token " + p.peek())
+		return q, bad("Unexpected query token " + p.peek())
 	}
 	q.args = p.args
 	return q, nil
@@ -118,7 +118,7 @@ func (p *jqlParser) expression(level string) (string, error) {
 		return "(" + strings.Join(terms, " "+strings.ToUpper(level)+" ") + ")", nil
 	default:
 		if p.depth >= 32 {
-			return "", bad("JQL is nested too deeply")
+			return "", bad("The query is nested too deeply")
 		}
 		p.depth++
 		defer func() { p.depth-- }()
@@ -151,7 +151,7 @@ var jqlFields = map[string]string{
 func (p *jqlParser) value() (string, error) {
 	raw := p.take()
 	if raw == "" || len(raw) == 1 && strings.ContainsRune("(),=~<>", rune(raw[0])) {
-		return "", bad("Expected JQL field value")
+		return "", bad("Expected query field value")
 	}
 	if strings.EqualFold(raw, "currentUser") && p.accept("(") {
 		if !p.accept(")") {
@@ -162,7 +162,7 @@ func (p *jqlParser) value() (string, error) {
 	if raw[0] == '"' {
 		v, err := strconv.Unquote(raw)
 		if err != nil {
-			return "", bad("Invalid quoted JQL value")
+			return "", bad("Invalid quoted query value")
 		}
 		return v, nil
 	}
@@ -175,7 +175,7 @@ func (p *jqlParser) condition() (string, error) {
 	name := strings.ToLower(p.take())
 	field, ok := jqlFields[name]
 	if !ok {
-		return "", bad("Unsupported JQL field " + name)
+		return "", bad("Unsupported query field " + name)
 	}
 	op := strings.ToLower(p.take())
 	var values []string
@@ -197,7 +197,7 @@ func (p *jqlParser) condition() (string, error) {
 			op = "not in"
 		}
 		if !p.accept("(") {
-			return "", bad("Expected a JQL value list")
+			return "", bad("Expected a query value list")
 		}
 		for {
 			v, err := p.value()
@@ -210,7 +210,7 @@ func (p *jqlParser) condition() (string, error) {
 			}
 		}
 		if !p.accept(")") {
-			return "", bad("Expected closing parenthesis after JQL values")
+			return "", bad("Expected closing parenthesis after query values")
 		}
 	case "=", "!=", "~", "!~", "<", ">", "<=", ">=":
 		v, err := p.value()
@@ -219,7 +219,7 @@ func (p *jqlParser) condition() (string, error) {
 		}
 		values = []string{v}
 	default:
-		return "", bad("Unsupported JQL operator " + op)
+		return "", bad("Unsupported query operator " + op)
 	}
 	var expr string
 	comparison := field
@@ -258,7 +258,7 @@ func (p *jqlParser) condition() (string, error) {
 		case "id", "sprint", "rank":
 			n, err := strconv.ParseInt(v, 10, 64)
 			if err != nil {
-				return "", bad("Expected numeric JQL value for " + name)
+				return "", bad("Expected numeric query value for " + name)
 			}
 			p.args = append(p.args, n)
 		default:
@@ -297,7 +297,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request, a actor) error {
 		}
 	}
 	if in.StartAt < 0 || in.MaxResults < 1 {
-		return bad("Invalid JQL page size or offset")
+		return bad("Invalid search page size or offset")
 	}
 	in.MaxResults = min(in.MaxResults, 100)
 	if in.NextPageToken != "" {

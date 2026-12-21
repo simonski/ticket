@@ -1,24 +1,24 @@
 # Run Ticket
 
-Ticket runs from the same `tk` binary and uses its own SQLite database. It provides a Jira Cloud-style API, an embedded web interface, an HTTP CLI and a terminal UI. The [reviewed product plan](./TICKET_JIRA_PLAN.md) explains the release scope.
+Ticket runs from the same `tk` binary and uses its own SQLite database. It provides a versioned REST API, an embedded web interface, an HTTP CLI and a terminal UI. The [reviewed product plan](./TICKET_WORKSPACE_PLAN.md) explains the release scope.
 
 ## Start the server
 
 Build with `make build-dev`. Run with a dedicated SQLite database.
 
 ```sh
-./bin/tk jira server --db ./ticket-jira.db --addr 127.0.0.1:8080 --url http://127.0.0.1:8080
+./bin/tk workspace server --db ./ticket-workspace.db --addr 127.0.0.1:8080 --url http://127.0.0.1:8080
 ```
 
 For a new loopback installation, sign in as `admin` with `password`. Ticket opens a restricted setup session and prompts for a new password before granting access. On a tailnet using Tailscale Serve, you can allow a specific Tailscale user to complete setup with the default credentials. For any HTTPS deployment, you can also set the administrator password from an interactive terminal on the server.
 
 ```sh
-./bin/tk jira admin-password --db ./ticket-jira.db
+./bin/tk workspace admin-password --db ./ticket-workspace.db
 ```
 
 Use a password of at least 15 characters. The command also resets a forgotten administrator password and revokes previous administrator browser sessions. The default password is available from a loopback browser or from the Tailscale user authorized for setup. [OWASP authentication guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)
 
-Terminate HTTPS with a reverse proxy or your tailnet’s HTTPS service. Point `--url` at the exact HTTPS origin. You can also start the service with `tk server --jira`. Existing deployments can keep using their database path. Use a separate file from the legacy Ticket server.
+Terminate HTTPS with a reverse proxy or your tailnet’s HTTPS service. Point `--url` at the exact HTTPS origin. You can also start the service with `tk server --workspace`. The default workspace database is `ticket-workspace.db`. When upgrading an existing workspace, pass its current database path with `--db`, including if you used the previous default. Use a separate file from the Classic Ticket server.
 
 ## Manage sign-in and registration
 
@@ -42,28 +42,28 @@ Untouched issues imported from Backlog contribute to the counts. The original ac
 
 Create a project from **Home**, **Issues** or **Settings**. A new project has one Kanban board and one Scrum board. Create and assign issues, use **To Do**, **In Progress** and **Done** to track them, and drag issues between board columns or use the status control. Use rank controls to reorder issues. Board columns show 20 cards at a time, with controls for the previous and next page. In Scrum, add issues to a future sprint, start it, and close it when it ends. Closing a sprint returns unfinished issues to the backlog by default. Its issue list retains a record of the issues in the sprint.
 
-Use the search box and status or assignee filters on the Issues page. Switch to **Advanced JQL** for custom queries.
+Use the search box and status or assignee filters on the Issues page. Switch to **Advanced search** for custom queries.
 
-Build dashboards from saved JQL filters. A dashboard shows matching issues and counts by status or assignee. You can share a dashboard backed by a shared filter. The viewer’s project permissions apply to all widgets and counts.
+Build dashboards from saved issue filters. A dashboard shows matching issues and counts by status or assignee. You can share a dashboard backed by a shared filter. The viewer’s project permissions apply to all widgets and counts.
 
 ## CLI and API
 
-Set `TICKET_URL` to the same public origin used for the server. Run `tk jira login`, sign in to Ticket in the browser, generate an API token, and paste it into the hidden terminal prompt. The CLI stores the token in your user configuration directory. Scripts can provide an existing token as `TICKET_TOKEN`. Revoke tokens from **API tokens**. Tokens expire after 90 days.
+Set `TICKET_URL` to the same public origin used for the server. Run `tk workspace login`, sign in to Ticket in the browser, generate an API token, and paste it into the hidden terminal prompt. The CLI stores the token in your user configuration directory. Scripts can provide an existing token as `TICKET_TOKEN`. Revoke tokens from **API tokens**. Tokens expire after 90 days.
 
 ```sh
 export TICKET_URL=https://tk.example.com
-tk jira login
-tk jira projects
-tk jira create DEMO 'Check the release board'
-tk jira search 'project = DEMO AND status != Done ORDER BY Rank'
-tk jira comment DEMO-1 'Ready for review'
-tk jira transition DEMO-1 2
-tk jira tui
+tk workspace login
+tk workspace projects
+tk workspace create DEMO 'Check the release board'
+tk workspace search 'project = DEMO AND status != Done ORDER BY Rank'
+tk workspace comment DEMO-1 'Ready for review'
+tk workspace transition DEMO-1 2
+tk workspace tui
 ```
 
-The [OpenAPI document](../internal/ticket/openapi.json) is available at `/openapi.json`. Use a Ticket token as a bearer credential or use Basic authentication with the registered email and that token. Issue creation, edits, comments, transitions, filtering and project discovery use Jira Cloud-style paths and data. Board, backlog, sprint and rank operations use `/rest/agile/1.0`. For board, backlog, and sprint issue lists, pass `includeTotal=false` to skip the total count and use `isLast` to detect the last page. Dashboard data is exposed at `/ticket/dashboard/{dashboardId}/data`. Use `tk jira request` to call a path outside the CLI shortcuts.
+The [OpenAPI document](../internal/ticket/openapi.json) is available at `/openapi.json`. Use a Ticket token as a bearer credential or use Basic authentication with the registered email and that token. Issue creation, edits, comments, transitions, filtering and project discovery use the versioned REST API at `/rest/api/3`. Board, backlog, sprint and rank operations use `/rest/agile/1.0`. For board, backlog, and sprint issue lists, pass `includeTotal=false` to skip the total count and use `isLast` to detect the last page. Dashboard data is exposed at `/ticket/dashboard/{dashboardId}/data`. Use `tk workspace request` to call a path outside the CLI shortcuts.
 
-The JQL subset supports comparisons, `IN`, `NOT IN`, `IS EMPTY`, `IS NOT EMPTY`, `AND`, `OR`, `NOT`, parentheses, `ORDER BY` and `currentUser()`. Queryable fields include project, key, ID, summary, description, text, status, issue type, priority, assignee, reporter, parent, sprint, rank, created and updated. Issue descriptions and comments accept Atlassian Document Format or plain text. Ticket’s status and transition IDs are `1`, `2` and `3`. Unsupported syntax returns an error. The contract describes Ticket’s available operations and behaviors. [Jira Cloud REST conventions](https://developer.atlassian.com/cloud/jira/platform/rest/v3/), [Jira enhanced search](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/)
+The query language supports comparisons, `IN`, `NOT IN`, `IS EMPTY`, `IS NOT EMPTY`, `AND`, `OR`, `NOT`, parentheses, `ORDER BY` and `currentUser()`. Queryable fields include project, key, ID, summary, description, text, status, issue type, priority, assignee, reporter, parent, sprint, rank, created and updated. Issue descriptions and comments accept Atlassian Document Format or plain text. Ticket’s status and transition IDs are `1`, `2` and `3`. Unsupported syntax returns an error. Send queries in the `jql` parameter or JSON field when using the search API.
 
 ## Migrate data
 
@@ -71,18 +71,18 @@ Take a consistent SQLite backup of the old Ticket instance. With the old server 
 
 ```sh
 sqlite3 ticket.db '.backup ticket-backup.db'
-tk jira migrate-ticket --source ticket-backup.db --db ticket.db --dry-run
-tk jira migrate-ticket --source ticket-backup.db --db ticket.db
+tk workspace migrate-ticket --source ticket-backup.db --db ticket-workspace.db --dry-run
+tk workspace migrate-ticket --source ticket-backup.db --db ticket-workspace.db
 ```
 
-For Jira Cloud, set `TICKET_JIRA_EMAIL` and `TICKET_JIRA_API_TOKEN` to a read-capable account's credentials, and rehearse importing one project.
+For Atlassian Cloud, set `TICKET_CLOUD_EMAIL` and `TICKET_CLOUD_API_TOKEN` to a read-capable account's credentials, and rehearse importing one project.
 
 ```sh
-tk jira import-jira --site https://example.atlassian.net --project DEMO --db ticket.db --dry-run
-tk jira import-jira --site https://example.atlassian.net --project DEMO --db ticket.db
+tk workspace import-cloud --site https://example.atlassian.net --project DEMO --db ticket-workspace.db --dry-run
+tk workspace import-cloud --site https://example.atlassian.net --project DEMO --db ticket-workspace.db
 ```
 
-Each import reports projects, issues, memberships, identities, comments, links, history and attachments, plus exclusions. A dry run rolls back imported records. Successful runs record a one-time marker in the destination. A repeat Jira import returns the saved report without contacting Jira. Jira imports create private projects and preserve custom-field values and version or component references present on issues. They skip issues with an issue security level, restricted comments and links whose target is outside the imported project. Attachments are staged in a private temporary directory and are limited to 32 MiB per file and 256 MiB per run. The importer removes the staging directory when it exits normally. Jira site configuration and Ticket-specific releases, agents, documents, time entries and workflow rules need a separate export. Compare the report to the source before cutover.
+Each import reports projects, issues, memberships, identities, comments, links, history and attachments, plus exclusions. A dry run rolls back imported records. Successful runs record a one-time marker in the destination. A repeat cloud import returns the saved report without contacting the source site. Cloud imports create private projects and preserve custom-field values and version or component references present on issues. They skip issues with an issue security level, restricted comments and links whose target is outside the imported project. Attachments are staged in a private temporary directory and are limited to 32 MiB per file and 256 MiB per run. The importer removes the staging directory when it exits normally. Source site configuration and Ticket-specific releases, agents, documents, time entries and workflow rules need a separate export. New cloud imports expose the upstream issue ID as `fields.ticketSource.sourceIssueId`. Compare the report to the source before cutover.
 
 Imported identities preserve authorship and assignment. After the corresponding users verify their Google identity and register, review and link identities in **Administration**. Restoring imported Ticket project memberships is an explicit choice when linking.
 
@@ -93,8 +93,8 @@ Back up the Ticket database with SQLite’s online backup command. Before restor
 On a connected tailnet host with the Backlog CLI, import into a separate Ticket database. A dry run reports the project and ticket counts and rolls back imported rows. A normal run includes the counts read back from SQLite. Both commands read Backlog through its CLI. Backlog data is copied into private Ticket projects.
 
 ```sh
-tk jira import-backlog --url https://backlog.example.ts.net --db ticket-tailnet.db --dry-run
-tk jira import-backlog --url https://backlog.example.ts.net --db ticket-tailnet.db
+tk workspace import-backlog --url https://backlog.example.ts.net --db ticket-tailnet.db --dry-run
+tk workspace import-backlog --url https://backlog.example.ts.net --db ticket-tailnet.db
 ```
 
 The report shows the original five status counts, their three-status Ticket mapping and the verified destination counts. `blocked` maps to In Progress and `rejected` maps to Done. The issue detail shows the original task ID, status, progress and blocker. The export format covers project metadata and current tickets. Timing history, project documents and other records outside the Backlog CLI listing are outside this import.
@@ -102,14 +102,14 @@ The report shows the original five status counts, their three-status Ticket mapp
 To separate the source and destination machines, export on the connected host and import the private file where the Ticket database lives.
 
 ```sh
-tk jira export-backlog --url https://backlog.example.ts.net --file backlog-tailnet.json
-tk jira import-backlog --source backlog-tailnet.json --db ticket-tailnet.db
+tk workspace export-backlog --url https://backlog.example.ts.net --file backlog-tailnet.json
+tk workspace import-backlog --source backlog-tailnet.json --db ticket-tailnet.db
 ```
 
 Use the serving machine’s MagicDNS name in `--url` and in the Google redirect URI. Start Ticket on a free loopback port. In another terminal, check `tailscale serve status` and use an unused HTTPS port for the preview. [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve)
 
 ```sh
-tk jira server --db ticket-tailnet.db --addr 127.0.0.1:19080 --url https://YOUR-HOST.YOUR-TAILNET.ts.net:8443
+tk workspace server --db ticket-tailnet.db --addr 127.0.0.1:19080 --url https://YOUR-HOST.YOUR-TAILNET.ts.net:8443
 tailscale serve --https=8443 http://127.0.0.1:19080
 ```
 
@@ -119,4 +119,4 @@ To authorize one Tailscale user to complete initial setup, add `--tailscale-boot
 
 ## Verification
 
-`go test ./internal/ticket` covers the Jira-style request sequence, project permissions, project activity summaries, rankings, sprint state, dashboard visibility, registration, the OpenAPI route inventory and both migrations with fixtures. Exercise deployments with actual Google OAuth credentials and rehearse Jira import against the intended project before cutover.
+`go test ./internal/ticket` covers the REST issue lifecycle, project permissions, project activity summaries, rankings, sprint state, dashboard visibility, registration, the OpenAPI route inventory and both migrations with fixtures. Exercise deployments with actual Google OAuth credentials and rehearse cloud import against the intended project before cutover.

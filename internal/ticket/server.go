@@ -92,7 +92,7 @@ func initializeSchema(tx *sql.Tx) error {
 			return err
 		}
 		if current != 0 || populated {
-			return errors.New("database belongs to a different application; use a new destination and run tk jira migrate-ticket")
+			return errors.New("database belongs to a different application; use a new destination and run tk workspace migrate-ticket")
 		}
 		if err := applySchema(tx, "schema.sql"); err != nil {
 			return err

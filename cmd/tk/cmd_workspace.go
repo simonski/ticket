@@ -25,44 +25,44 @@ import (
 	"golang.org/x/term"
 )
 
-const jiraUsage = `Usage: tk jira <command>
+const workspaceUsage = `Usage: tk workspace <command>
 
 Server and data
-  server [--db ticket-jira.db] [--addr 127.0.0.1:8080] [--url https://tk.example.com]
-  admin-password [--db ticket-jira.db]
-  migrate-ticket --source backup.db [--db ticket-jira.db] [--dry-run]
-  import-jira --site https://NAME.atlassian.net --project KEY [--db ticket-jira.db] [--dry-run]
+  server [--db ticket-workspace.db] [--addr 127.0.0.1:8080] [--url https://tk.example.com]
+  admin-password [--db ticket-workspace.db]
+  migrate-ticket --source backup.db [--db ticket-workspace.db] [--dry-run]
+  import-cloud --site https://NAME.atlassian.net --project KEY [--db ticket-workspace.db] [--dry-run]
   export-backlog --url HTTPS_ORIGIN --file backlog.json
-  import-backlog [--url HTTPS_ORIGIN | --source backlog.json] [--db ticket-jira.db] [--dry-run]
+  import-backlog [--url HTTPS_ORIGIN | --source backlog.json] [--db ticket-workspace.db] [--dry-run]
 
-Clients (set TICKET_URL; use tk jira login or set TICKET_TOKEN)
+Clients (set TICKET_URL; use tk workspace login or set TICKET_TOKEN)
   login | logout | tui | projects | boards | dashboards
-  search JQL | issue KEY | create PROJECT SUMMARY | comment KEY TEXT
+  search QUERY | issue KEY | create PROJECT SUMMARY | comment KEY TEXT
   transition KEY STATUS_ID | request METHOD /path [JSON]
 `
 
-func runJira(args []string) error {
+func runWorkspace(args []string) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
-		fmt.Print(jiraUsage)
+		fmt.Print(workspaceUsage)
 		return nil
 	}
 	switch args[0] {
 	case "server":
-		return serveJira(args[1:])
+		return serveWorkspace(args[1:])
 	case "admin-password":
-		return setJiraAdminPassword(args[1:])
-	case "migrate-ticket", "import-jira":
-		return importJira(args[0], args[1:])
+		return setWorkspaceAdminPassword(args[1:])
+	case "migrate-ticket", "import-cloud":
+		return runWorkspaceImport(args[0], args[1:])
 	case "export-backlog", "import-backlog":
-		return runJiraBacklog(args[0], args[1:])
+		return runWorkspaceBacklog(args[0], args[1:])
 	}
-	client, err := newJiraClient()
+	client, err := newWorkspaceClient()
 	if err != nil {
 		return err
 	}
 	switch args[0] {
 	case "login":
-		return loginJira(client)
+		return loginWorkspace(client)
 	case "logout":
 		for _, app := range []string{"ticket", "tk2"} {
 			path, pathErr := client.credentialPath(app)
@@ -76,12 +76,12 @@ func runJira(args []string) error {
 		return nil
 	}
 	if client.token == "" {
-		return errors.New("run tk jira login or set TICKET_TOKEN")
+		return errors.New("run tk workspace login or set TICKET_TOKEN")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if args[0] == "tui" {
-		_, err = tea.NewProgram(jiraModel{client: client, views: []string{"Issues", "Boards", "Dashboards"}}, tea.WithAltScreen()).Run()
+		_, err = tea.NewProgram(workspaceModel{client: client, views: []string{"Issues", "Boards", "Dashboards"}}, tea.WithAltScreen()).Run()
 		return err
 	}
 	const rest = "/rest/api/3"
@@ -97,42 +97,42 @@ func runJira(args []string) error {
 		path = rest + "/dashboard"
 	case "search":
 		if len(args) < 2 {
-			return errors.New("usage: tk jira search JQL")
+			return errors.New("usage: tk workspace search QUERY")
 		}
 		path = rest + "/search/jql?" + url.Values{"jql": {strings.Join(args[1:], " ")}}.Encode()
 	case "issue":
 		if len(args) != 2 {
-			return errors.New("usage: tk jira issue KEY")
+			return errors.New("usage: tk workspace issue KEY")
 		}
 		path = rest + "/issue/" + url.PathEscape(args[1])
 	case "create":
 		if len(args) < 3 {
-			return errors.New("usage: tk jira create PROJECT SUMMARY")
+			return errors.New("usage: tk workspace create PROJECT SUMMARY")
 		}
 		method, path = "POST", rest+"/issue"
-		payload = jiraJSON(map[string]any{"fields": map[string]any{"project": map[string]string{"key": strings.ToUpper(args[1])}, "summary": strings.Join(args[2:], " ")}})
+		payload = workspaceJSON(map[string]any{"fields": map[string]any{"project": map[string]string{"key": strings.ToUpper(args[1])}, "summary": strings.Join(args[2:], " ")}})
 	case "comment":
 		if len(args) < 3 {
-			return errors.New("usage: tk jira comment KEY TEXT")
+			return errors.New("usage: tk workspace comment KEY TEXT")
 		}
 		method, path = "POST", rest+"/issue/"+url.PathEscape(args[1])+"/comment"
-		payload = jiraJSON(map[string]string{"body": strings.Join(args[2:], " ")})
+		payload = workspaceJSON(map[string]string{"body": strings.Join(args[2:], " ")})
 	case "transition":
 		if len(args) != 3 {
-			return errors.New("usage: tk jira transition KEY STATUS_ID")
+			return errors.New("usage: tk workspace transition KEY STATUS_ID")
 		}
 		method, path = "POST", rest+"/issue/"+url.PathEscape(args[1])+"/transitions"
-		payload = jiraJSON(map[string]any{"transition": map[string]string{"id": args[2]}})
+		payload = workspaceJSON(map[string]any{"transition": map[string]string{"id": args[2]}})
 	case "request":
 		if len(args) < 3 || len(args) > 4 {
-			return errors.New("usage: tk jira request METHOD /path [JSON]")
+			return errors.New("usage: tk workspace request METHOD /path [JSON]")
 		}
 		method, path = strings.ToUpper(args[1]), args[2]
 		if len(args) == 4 {
 			payload = args[3]
 		}
 	default:
-		return fmt.Errorf("unknown tk jira command %q", args[0])
+		return fmt.Errorf("unknown tk workspace command %q", args[0])
 	}
 	body, err := client.call(ctx, method, path, payload)
 	if err != nil {
@@ -149,13 +149,13 @@ func runJira(args []string) error {
 	return err
 }
 
-func jiraJSON(value any) string { body, _ := json.Marshal(value); return string(body) }
+func workspaceJSON(value any) string { body, _ := json.Marshal(value); return string(body) }
 
-func serveJira(args []string) error {
-	flags := flag.NewFlagSet("jira server", flag.ContinueOnError)
-	dbPath := flags.String("db", defaultJiraDatabase(), "SQLite database path")
+func serveWorkspace(args []string) error {
+	flags := flag.NewFlagSet("workspace server", flag.ContinueOnError)
+	dbPath := flags.String("db", defaultWorkspaceDatabase(), "SQLite database path")
 	addr := flags.String("addr", "127.0.0.1:8080", "listen address")
-	public := flags.String("url", defaultJiraURL(), "public URL")
+	public := flags.String("url", defaultWorkspaceURL(), "public URL")
 	bootstrapUser := flags.String("tailscale-bootstrap-user", "", "Tailscale Serve login allowed to initialize admin")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -201,9 +201,9 @@ func serveJira(args []string) error {
 	}
 }
 
-func setJiraAdminPassword(args []string) error {
-	flags := flag.NewFlagSet("jira admin-password", flag.ContinueOnError)
-	dbPath := flags.String("db", defaultJiraDatabase(), "Ticket SQLite database")
+func setWorkspaceAdminPassword(args []string) error {
+	flags := flag.NewFlagSet("workspace admin-password", flag.ContinueOnError)
+	dbPath := flags.String("db", defaultWorkspaceDatabase(), "Ticket SQLite database")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -244,16 +244,16 @@ func setJiraAdminPassword(args []string) error {
 	return nil
 }
 
-func importJira(command string, args []string) error {
+func runWorkspaceImport(command string, args []string) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
-	dbPath := flags.String("db", defaultJiraDatabase(), "destination SQLite database")
+	dbPath := flags.String("db", defaultWorkspaceDatabase(), "destination SQLite database")
 	dry := flags.Bool("dry-run", false, "validate the import and roll back changes")
 	var source, site, project *string
 	if command == "migrate-ticket" {
 		source = flags.String("source", "", "path to Ticket SQLite backup")
 	} else {
-		site = flags.String("site", "", "Jira Cloud origin")
-		project = flags.String("project", "", "Jira project key")
+		site = flags.String("site", "", "Atlassian Cloud origin")
+		project = flags.String("project", "", "source project key")
 	}
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -265,7 +265,7 @@ func importJira(command string, args []string) error {
 		if *source == "" {
 			return errors.New("--source is required")
 		}
-		if err := distinctJiraDatabases(*source, *dbPath); err != nil {
+		if err := distinctWorkspaceDatabases(*source, *dbPath); err != nil {
 			return err
 		}
 	}
@@ -280,7 +280,7 @@ func importJira(command string, args []string) error {
 	if source != nil {
 		report, err = ticket.ImportTicket(ctx, db, *source, *dry)
 	} else {
-		report, err = ticket.ImportJira(ctx, db, ticket.JiraSource{Site: *site, Project: *project, Email: os.Getenv("TICKET_JIRA_EMAIL"), Token: os.Getenv("TICKET_JIRA_API_TOKEN")}, *dry)
+		report, err = ticket.ImportCloud(ctx, db, ticket.CloudSource{Site: *site, Project: *project, Email: os.Getenv("TICKET_CLOUD_EMAIL"), Token: os.Getenv("TICKET_CLOUD_API_TOKEN")}, *dry)
 	}
 	if err != nil {
 		return err
@@ -289,7 +289,7 @@ func importJira(command string, args []string) error {
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(report)
 }
-func distinctJiraDatabases(source, target string) error {
+func distinctWorkspaceDatabases(source, target string) error {
 	from, err := os.Stat(source)
 	if err != nil {
 		return err
@@ -304,13 +304,13 @@ func distinctJiraDatabases(source, target string) error {
 	return nil
 }
 
-type jiraClient struct {
+type workspaceClient struct {
 	base, token string
 	http        *http.Client
 }
 
-func defaultJiraDatabase() string {
-	const current = "ticket-jira.db"
+func defaultWorkspaceDatabase() string {
+	const current = "ticket-workspace.db"
 	if _, err := os.Stat(current); errors.Is(err, os.ErrNotExist) {
 		const preview = "tk2.db"
 		if _, legacyErr := os.Stat(preview); legacyErr == nil {
@@ -320,32 +320,32 @@ func defaultJiraDatabase() string {
 	return current
 }
 
-func defaultJiraURL() string {
+func defaultWorkspaceURL() string {
 	if value := os.Getenv("TICKET_URL"); value != "" {
 		return value
 	}
 	return "http://127.0.0.1:8080"
 }
-func newJiraClient() (jiraClient, error) {
-	base, err := url.Parse(defaultJiraURL())
+func newWorkspaceClient() (workspaceClient, error) {
+	base, err := url.Parse(defaultWorkspaceURL())
 	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || (base.Path != "" && base.Path != "/") ||
 		(base.Scheme != "https" && !(base.Scheme == "http" && (base.Hostname() == "localhost" || base.Hostname() == "127.0.0.1" || base.Hostname() == "::1"))) {
-		return jiraClient{}, errors.New("TICKET_URL must be an HTTPS origin or loopback HTTP origin")
+		return workspaceClient{}, errors.New("TICKET_URL must be an HTTPS origin or loopback HTTP origin")
 	}
-	result := jiraClient{base: strings.TrimSuffix(base.String(), "/"), token: strings.TrimSpace(os.Getenv("TICKET_TOKEN")),
+	result := workspaceClient{base: strings.TrimSuffix(base.String(), "/"), token: strings.TrimSpace(os.Getenv("TICKET_TOKEN")),
 		http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	if result.token == "" {
 		for _, app := range []string{"ticket", "tk2"} {
 			path, pathErr := result.credentialPath(app)
 			if pathErr != nil {
-				return jiraClient{}, pathErr
+				return workspaceClient{}, pathErr
 			}
 			body, readErr := os.ReadFile(path)
 			if errors.Is(readErr, os.ErrNotExist) {
 				continue
 			}
 			if readErr != nil {
-				return jiraClient{}, readErr
+				return workspaceClient{}, readErr
 			}
 			result.token = strings.TrimSpace(string(body))
 			break
@@ -354,7 +354,7 @@ func newJiraClient() (jiraClient, error) {
 
 	return result, nil
 }
-func (c jiraClient) call(ctx context.Context, method, path, payload string) ([]byte, error) {
+func (c workspaceClient) call(ctx context.Context, method, path, payload string) ([]byte, error) {
 	target, err := url.Parse(path)
 	if err != nil || target.IsAbs() || target.Host != "" || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
 		return nil, errors.New("request requires a path on the configured Ticket server")
@@ -390,14 +390,14 @@ func (c jiraClient) call(ctx context.Context, method, path, payload string) ([]b
 	}
 	return body, nil
 }
-func (c jiraClient) credentialPath(app string) (string, error) {
+func (c workspaceClient) credentialPath(app string) (string, error) {
 	home, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(home, app, url.QueryEscape(c.base)+".token"), nil
 }
-func loginJira(c jiraClient) error {
+func loginWorkspace(c workspaceClient) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return errors.New("use TICKET_TOKEN for non-interactive login")
 	}
@@ -450,7 +450,7 @@ func loginJira(c jiraClient) error {
 	return os.Rename(file.Name(), path)
 }
 
-type jiraRow struct {
+type workspaceRow struct {
 	ID              json.RawMessage
 	Key, Name, Type string
 	Fields          struct {
@@ -458,18 +458,18 @@ type jiraRow struct {
 		Status  struct{ Name string }
 	}
 }
-type jiraRows struct {
+type workspaceRows struct {
 	path   string
-	data   []jiraRow
-	detail *jiraRow
+	data   []workspaceRow
+	detail *workspaceRow
 	err    error
 }
 
-type jiraModel struct {
-	client      jiraClient
+type workspaceModel struct {
+	client      workspaceClient
 	views       []string
 	view, index int
-	rows        []jiraRow
+	rows        []workspaceRow
 	filter      string
 	editing     bool
 	loaded      bool
@@ -477,10 +477,10 @@ type jiraModel struct {
 	customPath  string
 	customTitle string
 	issueKey    string
-	detail      *jiraRow
+	detail      *workspaceRow
 }
 
-func (m jiraModel) path() string {
+func (m workspaceModel) path() string {
 	if m.issueKey != "" {
 		return "/rest/api/3/issue/" + url.PathEscape(m.issueKey)
 	}
@@ -491,40 +491,40 @@ func (m jiraModel) path() string {
 	return paths[m.view]
 }
 
-func (m jiraModel) load() tea.Cmd { return m.fetch("") }
+func (m workspaceModel) load() tea.Cmd { return m.fetch("") }
 
-func (m jiraModel) fetch(transition string) tea.Cmd {
+func (m workspaceModel) fetch(transition string) tea.Cmd {
 	return func() tea.Msg {
 		path := m.path()
 		if transition != "" {
-			payload := jiraJSON(map[string]any{"transition": map[string]string{"id": transition}})
+			payload := workspaceJSON(map[string]any{"transition": map[string]string{"id": transition}})
 			if _, err := m.client.call(context.Background(), "POST", path+"/transitions", payload); err != nil {
-				return jiraRows{path: path, err: err}
+				return workspaceRows{path: path, err: err}
 			}
 		}
 		body, err := m.client.call(context.Background(), "GET", path, "")
 		if err != nil {
-			return jiraRows{path: path, err: err}
+			return workspaceRows{path: path, err: err}
 		}
 		if m.issueKey != "" {
-			var issue jiraRow
+			var issue workspaceRow
 			decodeErr := json.Unmarshal(body, &issue)
-			return jiraRows{path: path, detail: &issue, err: decodeErr}
+			return workspaceRows{path: path, detail: &issue, err: decodeErr}
 		}
-		var page struct{ Values, Issues []jiraRow }
+		var page struct{ Values, Issues []workspaceRow }
 		if err = json.Unmarshal(body, &page); err != nil {
-			return jiraRows{path: path, err: err}
+			return workspaceRows{path: path, err: err}
 		}
 		if page.Issues != nil {
-			return jiraRows{path: path, data: page.Issues}
+			return workspaceRows{path: path, data: page.Issues}
 		}
-		return jiraRows{path: path, data: page.Values}
+		return workspaceRows{path: path, data: page.Values}
 	}
 }
-func (m jiraModel) Init() tea.Cmd { return m.load() }
-func (m jiraModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+func (m workspaceModel) Init() tea.Cmd { return m.load() }
+func (m workspaceModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := message.(type) {
-	case jiraRows:
+	case workspaceRows:
 		if msg.path != m.path() {
 			return m, nil
 		}
@@ -617,7 +617,7 @@ func (m jiraModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	return m, nil
 }
-func (m jiraModel) View() string {
+func (m workspaceModel) View() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Ticket  ·  %s\n\n", m.views[m.view])
 	if m.customTitle != "" {
@@ -625,13 +625,13 @@ func (m jiraModel) View() string {
 	}
 	switch {
 	case m.editing:
-		fmt.Fprintf(&b, "JQL › %s█\n", m.filter)
+		fmt.Fprintf(&b, "Query › %s█\n", m.filter)
 	case !m.loaded:
 		b.WriteString("Loading…\n")
 	case m.err != nil:
-		fmt.Fprintf(&b, "%s\n", jiraTerminalText(m.err.Error()))
+		fmt.Fprintf(&b, "%s\n", workspaceTerminalText(m.err.Error()))
 	case m.detail != nil:
-		fmt.Fprintf(&b, "%s  %s\n\nStatus: %s\n\n1 To Do   2 In Progress   3 Done\n", jiraTerminalText(m.detail.Key), jiraTerminalText(m.detail.Fields.Summary), jiraTerminalText(m.detail.Fields.Status.Name))
+		fmt.Fprintf(&b, "%s  %s\n\nStatus: %s\n\n1 To Do   2 In Progress   3 Done\n", workspaceTerminalText(m.detail.Key), workspaceTerminalText(m.detail.Fields.Summary), workspaceTerminalText(m.detail.Fields.Status.Name))
 	case len(m.rows) == 0:
 		b.WriteString("No results.\n")
 	default:
@@ -642,17 +642,17 @@ func (m jiraModel) View() string {
 				cursor = "› "
 			}
 			if row.Key != "" {
-				fmt.Fprintf(&b, "%s%s  %s  [%s]\n", cursor, jiraTerminalText(row.Key), jiraTerminalText(row.Fields.Summary), jiraTerminalText(row.Fields.Status.Name))
+				fmt.Fprintf(&b, "%s%s  %s  [%s]\n", cursor, workspaceTerminalText(row.Key), workspaceTerminalText(row.Fields.Summary), workspaceTerminalText(row.Fields.Status.Name))
 			} else {
-				fmt.Fprintf(&b, "%s%s\n", cursor, jiraTerminalText(row.Name))
+				fmt.Fprintf(&b, "%s%s\n", cursor, workspaceTerminalText(row.Name))
 			}
 		}
 	}
-	b.WriteString("\nTab  View   ↑/↓  Select   Enter  Open   Esc  Back   /  JQL   r  Refresh   q  Quit\n")
+	b.WriteString("\nTab  View   ↑/↓  Select   Enter  Open   Esc  Back   /  Search   r  Refresh   q  Quit\n")
 	return b.String()
 }
 
-func jiraTerminalText(text string) string {
+func workspaceTerminalText(text string) string {
 	return strings.Map(func(r rune) rune {
 		if r < 32 || r >= 127 && r <= 159 {
 			return ' '

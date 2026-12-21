@@ -487,17 +487,17 @@ func TestImportOlderTicketSnapshot(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-func TestJiraImportThroughJiraAPI(t *testing.T) {
+func TestCloudImportThroughAPI(t *testing.T) {
 	f := testServer(t)
 	f.user("admin")
 	mock := map[string]string{
-		"/rest/api/3/project/JRA":           `{"id":"100","key":"JRA","name":"Jira source"}`,
-		"/rest/api/3/search/jql":            `{"isLast":true,"issues":[{"id":"10001","key":"JRA-1","fields":{"summary":"Imported issue","issuetype":{"name":"Story"},"status":{"name":"Done","statusCategory":{"key":"done"}},"reporter":{"accountId":"source","displayName":"Source Reporter"},"customfield_10001":5,"attachment":[{"id":"1","filename":"readme.txt","mimeType":"text/plain","size":4}]}},{"id":"10002","key":"JRA-2","fields":{"summary":"Restricted","security":{"id":"500"}}}]}`,
+		"/rest/api/3/project/CLOUD":         `{"id":"100","key":"CLOUD","name":"Cloud source"}`,
+		"/rest/api/3/search/jql":            `{"isLast":true,"issues":[{"id":"10001","key":"CLOUD-1","fields":{"summary":"Imported issue","issuetype":{"name":"Story"},"status":{"name":"Done","statusCategory":{"key":"done"}},"reporter":{"accountId":"source","displayName":"Source Reporter"},"customfield_10001":5,"attachment":[{"id":"1","filename":"readme.txt","mimeType":"text/plain","size":4}]}},{"id":"10002","key":"CLOUD-2","fields":{"summary":"Restricted","security":{"id":"500"}}}]}`,
 		"/rest/api/3/issue/10001/comment":   `{"total":2,"comments":[{"author":{"accountId":"source","displayName":"Source Reporter"},"body":{"type":"doc","version":1,"content":[]},"created":"2026-12-20T00:00:00Z"},{"visibility":{"type":"role"},"body":{"type":"doc","version":1,"content":[]}}]}`,
 		"/rest/api/3/issue/10001/changelog": `{"total":1,"values":[{"author":{"accountId":"source","displayName":"Source Reporter"},"items":[{"field":"status","toString":"Done"}]}]}`,
 		"/rest/api/3/attachment/content/1":  "file",
 	}
-	j := jiraImporter{
+	j := cloudImporter{
 		client: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			body, ok := mock[r.URL.Path]
 			if !ok {
@@ -511,8 +511,8 @@ func TestJiraImportThroughJiraAPI(t *testing.T) {
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 		})},
-		source:   JiraSource{Site: "https://example.atlassian.net", Project: "JRA", Email: "test@example.test", Token: "token"},
-		accounts: map[string]bool{}, stagingDir: t.TempDir(), bundle: importBundle{source: "https://example.atlassian.net/JRA"},
+		source:   CloudSource{Site: "https://example.atlassian.net", Project: "CLOUD", Email: "test@example.test", Token: "token"},
+		accounts: map[string]bool{}, stagingDir: t.TempDir(), bundle: importBundle{source: "https://example.atlassian.net/CLOUD"},
 	}
 	if err := j.download(context.Background()); err != nil {
 		t.Fatal(err)
@@ -531,9 +531,14 @@ func TestJiraImportThroughJiraAPI(t *testing.T) {
 	if err != nil || report.Issues != 1 || report.Attachments != 1 || report.Comments != 1 || report.History != 1 || len(report.Warnings) != 2 {
 		t.Fatalf("%+v %v", report, err)
 	}
-	i := f.req("admin", "GET", platform+"/issue/JRA-1", nil, 200)
-	if i["fields"].(map[string]any)["customfield_10001"] != float64(5) {
+	i := f.req("admin", "GET", platform+"/issue/CLOUD-1", nil, 200)
+	fields := i["fields"].(map[string]any)
+	if fields["customfield_10001"] != float64(5) {
 		t.Fatal(i)
+	}
+	source, ok := fields["ticketSource"].(map[string]any)
+	if !ok || source["sourceIssueId"] != "10001" {
+		t.Fatalf("cloud source metadata: %#v", fields["ticketSource"])
 	}
 	r := httptest.NewRequest("GET", platform+"/attachment/content/1", nil)
 	r.Header.Set("Authorization", "Bearer "+f.tokens["admin"])
@@ -542,9 +547,9 @@ func TestJiraImportThroughJiraAPI(t *testing.T) {
 	if w.Code != 200 || w.Body.String() != "file" {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	previous, err := ImportJira(context.Background(), f.db, JiraSource{Site: j.source.Site, Project: j.source.Project}, true)
+	previous, err := ImportCloud(context.Background(), f.db, CloudSource{Site: j.source.Site, Project: j.source.Project}, true)
 	if err != nil || !previous.AlreadyImported || !previous.DryRun || previous.Attachments != report.Attachments {
-		t.Fatalf("repeat import should return the saved report without Jira credentials: %+v %v", previous, err)
+		t.Fatalf("repeat import should return the saved report without cloud credentials: %+v %v", previous, err)
 	}
 }
 
