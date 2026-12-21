@@ -62,7 +62,7 @@ Migrate existing Ticket data once. Read from a backup, support a dry run, and ex
 ## Review decisions
 
 1. API contract. Maintain versioned issue and agile endpoints for existing integrations.
-2. First release. Confirmed issue tracking, Kanban, Scrum, dashboards, a working integration and Atlassian Cloud project import. Exact wire compatibility is flexible. Select a representative client and project during baseline work.
+2. First release. Confirmed issue tracking, Kanban, Scrum, dashboards, a working integration, and project imports from Jira Cloud, GitHub and GitLab. Exact wire compatibility is flexible. Select a representative client and project during baseline work.
 3. Ticket continuity. Confirmed a one-time data migration. Legacy behavioral compatibility is outside the first-release plan unless a specific dependency is identified.
 4. Identity. Confirmed Google identity verification for anyone who can reach the server, with automatic, manual or disabled registration controlled per instance. Fresh installations allow administrator sign-in only, with optional username sign-in, registration and Google sign-in configured separately. The initial administrator is provisioned during setup.
 5. Deployment. Confirmed one Go server with SQLite on persistent storage, reachable over a tailnet or public HTTPS. Capacity targets are open.
