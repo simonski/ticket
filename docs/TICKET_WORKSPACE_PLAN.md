@@ -37,7 +37,7 @@ The first release uses simple project statuses and transitions. Advanced workflo
 | Run a sprint | A team signs in with Google, prioritizes a backlog, creates and starts a sprint, moves issues across the board, and closes the sprint. Board state and issue state agree. |
 | Monitor projects | Home shows accessible projects, current issue counts and their latest activity. Active projects move up the list as issues change. |
 | Use a dashboard | A user opens a dashboard with issue lists from saved filters and counts grouped by status or assignee. The same data is available through the API, and results reflect the viewer’s permissions. |
-| Move a Atlassian Cloud project | Rehearse importing a representative project. Verify issue keys, hierarchy, links, users, comments, attachments, history and field mappings. Show what the import mapped, skipped or could not represent and verify that the team can continue working on the imported issues. |
+| Import a hosted project | Rehearse importing a representative project. Verify issue keys, hierarchy, links, users, comments, attachments, history and field mappings. Show what the import mapped, skipped or could not represent and verify that the team can continue working on the imported issues. |
 | Upgrade a Ticket instance | Rehearse the one-time migration from a backup. Reconcile projects, issue keys, relationships, and comments. Verify that migrated issues can be opened and updated in Ticket. |
 
 | Milestone | Scope and acceptance |
@@ -45,7 +45,7 @@ The first release uses simple project statuses and transitions. Advanced workflo
 | 0. Contract and baseline | Choose a representative API client and project early so their integration and import needs inform the data model. Publish Ticket’s OpenAPI contract and document the operations in scope. Inventory reusable code, decide permission defaults and define the Ticket migration mapping. |
 | 1. Issue tracking and integration | Local administrator login, optional username and Google sign-in, all three registration modes, accounts, project membership, basic project roles, issue types, priorities, issue CRUD, comments, assignment, history, statuses and simple transitions. Add project lookup, create/edit metadata, `myself`, and initial advanced issue search. Deliver web and CLI issue workflows and prove the representative integration. |
 | 2. Boards, sprints and dashboards | Use a shared board model for Kanban and Scrum. Add status columns, ranked backlog, sprint lifecycle, issue hierarchy and estimates. Add saved filters and dashboards with issue lists and issue counts. Expose the planning and dashboard features in the OpenAPI contract and test permissions across the views. |
-| 3. Migration and release verification | Build Atlassian Cloud import and the one-time Ticket migration alongside the issue model. Support versions, components, links, attachments and custom field mappings needed for the representative source project. Rehearse both data moves, reconcile results, verify backup/restore, and run every first-release workflow. |
+| 3. Migration and release verification | Build hosted issue imports for Jira Cloud, GitHub and GitLab alongside the one-time Ticket migration. Support versions, components, links, attachments and custom field mappings needed for the representative source project. Rehearse both data moves, reconcile results, verify backup/restore, and run every first-release workflow. |
 
 ## API acceptance
 
