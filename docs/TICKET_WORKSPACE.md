@@ -85,7 +85,7 @@ Run `tk workspace import --source <HTTPS URL>`. Ticket detects Jira Cloud, GitHu
 | GitHub Issues | `https://github.com/org/repo/issues` | `TICKET_GITHUB_TOKEN` for private repositories or higher rate limits |
 | GitLab Issues | `https://gitlab.com/group/subgroup/project/-/issues` | `TICKET_GITLAB_TOKEN` for private projects or higher rate limits |
 
-For a Jira site URL without a project key, pass `--project DEMO`. For a self-managed host whose URL is ambiguous, pass `--type gitlab` or `--type github`. GitLab URLs containing `/-/issues` identify the provider on self-managed hosts as well. Set `--key` to choose the destination project key for GitHub and GitLab, for example when the generated key already exists.
+For a Jira site URL without a project key, pass `--project DEMO`. Ticket recognizes GitLab on hosts starting with `gitlab.` and from URLs containing `/-/issues`. For an ambiguous self-managed URL, pass `--type gitlab` or `--type github`. Set `--key` to choose the destination project key for GitHub and GitLab, for example when the generated key already exists.
 
 ```sh
 tk workspace import --source https://example.atlassian.net/browse/DEMO --db ticket-workspace.db --dry-run
@@ -101,7 +101,7 @@ Jira imports also preserve custom-field values, version and component references
 
 All three providers expose the upstream issue ID as `fields.ticketSource.sourceIssueId`.
 
-Imported identities preserve authorship and assignment. After the corresponding users verify their Google identity and register, review and link identities in **Administration**. Restoring imported Ticket project memberships is an explicit choice when linking.
+Imported identities preserve authorship and assignment. After the corresponding users register and their accounts are active, use **Settings → Link imported identities** to link those accounts. Select **Restore imported project memberships** if you also want to transfer the memberships.
 
 Back up the Ticket database with SQLite’s online backup command. Before restoring, stop Ticket and place the backup at a separate database path. Start Ticket against that path and verify project access, issue counts and boards before routing users to it.
 
@@ -136,4 +136,4 @@ To authorize one Tailscale user to complete initial setup, add `--tailscale-boot
 
 ## Verification
 
-`go test ./internal/ticket` covers the REST issue lifecycle, project permissions, project activity summaries, rankings, sprint state, dashboard visibility, registration, the OpenAPI route inventory and both migrations with fixtures. Exercise deployments with actual Google OAuth credentials and rehearse cloud import against the intended project before cutover.
+`go test ./internal/ticket` covers the REST issue lifecycle, project permissions, activity summaries, ranking, sprints, dashboards, registration, the OpenAPI route inventory, database migration, and import fixtures for Jira Cloud, GitHub, GitLab and Backlog. Exercise deployments with actual Google OAuth credentials and rehearse imports against the intended project before cutover.
