@@ -20,6 +20,7 @@ import (
 
 func TestGoogleAuthorizationCodeCallback(t *testing.T) {
 	f := testServer(t)
+	contract := loadAPIContract(t)
 	const clientID = "test-client"
 	f.user("admin")
 	f.req("admin", "PUT", "/ticket/admin/google", object{"clientId": clientID, "clientSecret": "fixture-secret", "enabled": true}, 204)
@@ -73,6 +74,7 @@ func TestGoogleAuthorizationCodeCallback(t *testing.T) {
 	start := httptest.NewRequest("GET", "/auth/google?view=tokens", nil).WithContext(ctx)
 	w := httptest.NewRecorder()
 	f.s.ServeHTTP(w, start)
+	contract.check(start.Pattern, start, w, nil)
 	if w.Code != 302 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -94,6 +96,7 @@ func TestGoogleAuthorizationCodeCallback(t *testing.T) {
 		r.AddCookie(cookie)
 		w := httptest.NewRecorder()
 		f.s.ServeHTTP(w, r)
+		contract.check(r.Pattern, r, w, nil)
 		return w
 	}
 	if badState := callback("wrong"); badState.Code != 400 || tokenCalls != 0 {

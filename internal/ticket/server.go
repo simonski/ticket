@@ -31,11 +31,17 @@ type Config struct {
 	TailscaleBootstrapUser string
 }
 
+type routeMux interface {
+	http.Handler
+	Handle(string, http.Handler)
+	HandleFunc(string, func(http.ResponseWriter, *http.Request))
+}
+
 type Server struct {
 	db            *sql.DB
 	config        Config
 	base          *url.URL
-	mux           *http.ServeMux
+	mux           routeMux
 	auth          *googleAuth
 	passwordLogin passwordLogin
 }
@@ -195,7 +201,7 @@ func writeError(w http.ResponseWriter, err error) {
 func readJSON(w http.ResponseWriter, r *http.Request, result any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
 	dec.UseNumber()
-	if err := dec.Decode(result); err != nil {
+	if err := dec.Decode(&result); err != nil || result == nil {
 		return bad("Invalid JSON body")
 	}
 	if err := dec.Decode(new(any)); err != io.EOF {

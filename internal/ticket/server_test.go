@@ -16,10 +16,11 @@ import (
 )
 
 type fixture struct {
-	t      *testing.T
-	s      *Server
-	db     *sql.DB
-	tokens map[string]string
+	t        *testing.T
+	s        *Server
+	db       *sql.DB
+	tokens   map[string]string
+	contract *apiContract
 }
 
 func testServer(t *testing.T) *fixture {
@@ -72,6 +73,13 @@ func (f *fixture) req(alias, method, path string, body any, status int) map[stri
 	f.s.ServeHTTP(w, r)
 	if w.Code != status {
 		f.t.Fatalf("%s %s: wanted %d, got %d: %s", method, path, status, w.Code, w.Body.String())
+	}
+	if r.Pattern != "" {
+		if f.contract == nil {
+			contract := loadAPIContract(f.t)
+			f.contract = &contract
+		}
+		f.contract.check(r.Pattern, r, w, raw)
 	}
 	var data map[string]any
 	if w.Body.Len() > 0 && w.Body.Bytes()[0] == '{' {
@@ -555,42 +563,6 @@ func TestCloudImportThroughAPI(t *testing.T) {
 	previous, err := ImportSource(context.Background(), f.db, SourceImport{URL: j.source.Site + "/browse/" + j.source.Project}, true)
 	if err != nil || !previous.AlreadyImported || !previous.DryRun || previous.Attachments != report.Attachments {
 		t.Fatalf("repeat import should return the saved report without cloud credentials: %+v %v", previous, err)
-	}
-}
-
-func TestOpenAPIListsImplementedOperations(t *testing.T) {
-	f := testServer(t)
-	body, err := embedded.ReadFile("openapi.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var spec struct {
-		OpenAPI string
-		Paths   map[string]map[string]struct {
-			OperationID string
-			Responses   map[string]any
-		}
-	}
-	if err = json.Unmarshal(body, &spec); err != nil {
-		t.Fatal(err)
-	}
-	if spec.OpenAPI != "3.1.0" || len(spec.Paths) < 35 {
-		t.Fatal("incomplete OpenAPI")
-	}
-	ids := map[string]bool{}
-	replacer := strings.NewReplacer("{issue}", "123", "{project}", "ABC", "{type}", "1", "{board}", "1", "{sprint}", "1", "{filter}", "1", "{dashboard}", "1", "{attachment}", "1", "{name}", "test", "{account}", "test")
-	for route, methods := range spec.Paths {
-		for method, operation := range methods {
-			if operation.OperationID == "" || ids[operation.OperationID] || len(operation.Responses) == 0 {
-				t.Fatalf("invalid %s %s", method, route)
-			}
-			ids[operation.OperationID] = true
-			req := httptest.NewRequest(strings.ToUpper(method), replacer.Replace(route), nil)
-			_, pattern := f.s.mux.Handler(req)
-			if pattern != strings.ToUpper(method)+" "+route {
-				t.Errorf("operation %s %s matches %q", method, route, pattern)
-			}
-		}
 	}
 }
 

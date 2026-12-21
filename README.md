@@ -31,6 +31,7 @@ The setup guide covers sign-in, boards, dashboards and imports. [Ticket setup an
 - [Quickstart](./docs/QUICKSTART.md)
 - [Command, server and import guide](./docs/TICKET_SERVER.md)
 - [REST API contract](./internal/ticket/openapi.json)
+- [Go client](./libticket/README.md)
 - [Developer guide](./docs/DEVELOPER_GUIDE.md)
 - [iPhone app](./docs/TICKET_SERVER.md#iphone-app)
 

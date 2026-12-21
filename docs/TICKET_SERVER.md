@@ -92,6 +92,10 @@ Use `tk ls -a` to include Done issues, `-n` to limit the results, and `-json` fo
 
 The [OpenAPI document](../internal/ticket/openapi.json) is available at `/openapi.json`. Use a Ticket token as a bearer credential or use Basic authentication with the registered email and that token. Issue creation, edits, comments, transitions, filtering and project discovery use the versioned REST API at `/rest/api/3`. Board, backlog, sprint and rank operations use `/rest/agile/1.0`. For board, backlog, and sprint issue lists, pass `includeTotal=false` to skip the total count and use `isLast` to detect the last page. Dashboard data is exposed at `/ticket/dashboard/{dashboardId}/data`. Use `tk request` to call a path outside the CLI shortcuts.
 
+Go projects can import [`github.com/simonski/ticket/libticket`](../libticket/README.md) for project lookup, issue search and updates, comments, and stable task reports. Browser sessions use a matching `Origin` on writes. API clients generally use bearer tokens. Creating new API tokens requires a browser session.
+
+Issue search at `/rest/api/3/search/jql` returns an opaque `nextPageToken` when more results are available. Reuse it with the same JQL. The older `/rest/api/3/search` response also includes offset, limit, and total. Comments return offset, limit, and total. Changelog records also include `isLast`. Issue fields are projected when a request names fields. Clients should allow custom and imported fields alongside the standard fields.
+
 The query language supports comparisons, `IN`, `NOT IN`, `IS EMPTY`, `IS NOT EMPTY`, `AND`, `OR`, `NOT`, parentheses, `ORDER BY` and `currentUser()`. Queryable fields include project, key, ID, summary, description, text, status, issue type, priority, assignee, reporter, parent, sprint, rank, created and updated. Issue descriptions and comments accept Atlassian Document Format or plain text. Ticket’s status and transition IDs are `1`, `2` and `3`. Unsupported syntax returns an error. Send queries in the `jql` parameter or JSON field when using the search API.
 
 ## Migrate data
