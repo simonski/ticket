@@ -1,20 +1,11 @@
 #!/bin/sh
 set -eu
 
-TICKET_DATA_DIR="${TICKET_DATA_DIR:-${TICKET_HOME:-/data}}"
-TICKET_DB_PATH="${TICKET_DB_PATH:-$TICKET_DATA_DIR/ticket.db}"
-TICKET_SERVER_ADDR="${TICKET_SERVER_ADDR:-0.0.0.0:8080}"
-export TICKET_HOME="$TICKET_DATA_DIR"
-
-mkdir -p "$TICKET_DATA_DIR"
-
-if [ ! -f "$TICKET_DB_PATH" ]; then
-  if [ -z "${TICKET_ADMIN_PASSWORD:-}" ]; then
-    echo "TICKET_ADMIN_PASSWORD must be set before first boot" >&2
-    exit 1
-  fi
-  echo "No database found - initialising $TICKET_DB_PATH"
-  tk initdb -f "$TICKET_DB_PATH" -password "$TICKET_ADMIN_PASSWORD"
+if [ "$#" -gt 0 ]; then
+  exec tk "$@"
 fi
 
-exec tk server -f "$TICKET_DB_PATH" -addr "$TICKET_SERVER_ADDR" "$@"
+ticket_data_dir="${TICKET_DATA_DIR:-/data}"
+mkdir -p "$ticket_data_dir"
+exec tk server --db "${TICKET_DB_PATH:-$ticket_data_dir/ticket-server.db}" \
+  --addr "${TICKET_SERVER_ADDR:-0.0.0.0:8080}" --url "${TICKET_URL:-http://127.0.0.1:8080}"

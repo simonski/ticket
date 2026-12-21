@@ -1,35 +1,36 @@
 # ticket (`tk`)
 
-An issue tracker for agentic software engineering.
+An issue tracker with project activity, Kanban, Scrum and dashboards.
 
-One Go binary — CLI, terminal UI, HTTP server, REST API, and an agent skill — backed by SQLite.
-
-```shell
-tk new "Fix the login bug"   # create a ticket
-tk ls                        # list open tickets
-tk get TK-1                  # view one
-```
+One Go binary provides the CLI, terminal UI, HTTP server and REST API. The server stores data in SQLite.
 
 ## Install
 
 ```shell
-brew install simonski/tap/ticket        # Homebrew
-go install github.com/simonski/ticket/cmd/tk@latest   # Go
+brew install simonski/tap/ticket
 ```
 
-Or from source: `git clone https://github.com/simonski/ticket.git && cd ticket && make install`.
+To build the current checkout, run `make build` and use `./bin/tk`. Run `go install ./cmd/tk` from the checkout to install it with Go.
 
-## Ticket workspace
+## Run Ticket
 
-Run `tk workspace server` for the live project homepage, dashboards, Kanban, Scrum and REST API. The setup guide covers administrator access, optional username and Google sign-in, and imports. [Ticket setup and API guide](./docs/TICKET_WORKSPACE.md)
+Run `tk server` for the web app and REST API. Set `TICKET_URL` to your server address before using the CLI.
 
-## Classic Ticket guides
+```sh
+tk login
+tk project ls
+tk ls
+tk new DEMO "Fix the login bug"
+```
 
-- [Quickstart](./docs/QUICKSTART.md) — setup and the daily workflow
-- [Tutorial](./docs/TUTORIAL.md) — an executable end-to-end walkthrough
-- [Design](./docs/DESIGN.md) — architecture and data model
+The setup guide covers sign-in, boards, dashboards and imports. [Ticket setup and API guide](./docs/TICKET_SERVER.md)
 
-Full docs index: [docs/INDEX.md](./docs/INDEX.md). Contributing or building agents? See the [Developer Guide](./docs/DEVELOPER_GUIDE.md).
+## Documentation
+
+- [Quickstart](./docs/QUICKSTART.md)
+- [Command, server and import guide](./docs/TICKET_SERVER.md)
+- [REST API contract](./internal/ticket/openapi.json)
+- [Developer guide](./docs/DEVELOPER_GUIDE.md)
 
 ## Community
 

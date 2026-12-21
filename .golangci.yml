@@ -1,44 +1,56 @@
+version: "2"
 run:
   timeout: 5m
-  go: "1.26"
-
 linters:
   enable:
-    - errcheck
-    - govet
-    - staticcheck
-    - unused
-    - gosimple
-    - ineffassign
-    - typecheck
     - gocritic
     - misspell
-    - gofmt
     - noctx
-
-linters-settings:
-  errcheck:
-    # Report on assignment of errors to blank identifier (e.g. _ = f()).
-    check-blank: false
-  govet:
-    enable:
-      - shadow
-  gocritic:
-    enabled-tags:
-      - diagnostic
-      - style
-    disabled-checks:
-      - commentedOutCode
-      - hugeParam
-
+  settings:
+    errcheck:
+      check-blank: false
+    gocritic:
+      disabled-checks:
+        - commentedOutCode
+      enabled-tags:
+        - diagnostic
+        - style
+    staticcheck:
+      checks:
+        - all
+        - '-ST1005'
+        - '-ST1012'
+        - '-QF*'
+    govet:
+      enable:
+        - shadow
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    rules:
+      - linters:
+          - errcheck
+          - gocritic
+          - govet
+          - noctx
+        path: _test\.go
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
 issues:
-  # Don't fail on generated files.
-  exclude-rules:
-    - path: "_test\\.go"
-      linters:
-        - errcheck
-        - gocritic
-        - govet
-  # Increase issue limit so the full list is visible on first run.
   max-issues-per-linter: 50
   max-same-issues: 10
+formatters:
+  enable:
+    - gofmt
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$

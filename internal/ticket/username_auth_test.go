@@ -8,7 +8,6 @@ import (
 )
 
 func TestUsernameSignInAndRegistration(t *testing.T) {
-	t.Setenv("TICKET_FAST_HASH", "1")
 	f := testServer(t)
 	f.user("admin")
 	const settings = "/ticket/admin/registration"

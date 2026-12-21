@@ -1,182 +1,31 @@
 # Quickstart
 
-## install
+Build the CLI in this checkout, then use the resulting `tk` for the commands below. You can install that build on your PATH with `make install`.
 
-```shell
-brew install simonski/tap/ticket
-or
-go install github.com/simonski/ticket/cmd/tk
+```sh
+make build
+./bin/tk version
 ```
 
-## build (binary)
+Start Ticket on loopback with a local SQLite database.
 
-```shell
-make install
+```sh
+./bin/tk server --db ./ticket-server.db --url http://127.0.0.1:8080
 ```
 
-## build docker
+In a second terminal, connect the CLI and start browser sign-in. The initial loopback credentials are `admin` and `password`. Set a new administrator password, sign in again, and create a token under **API tokens**. Paste it into the terminal prompt.
 
-```shell
-make docker
+```sh
+export TICKET_URL=http://127.0.0.1:8080
+./bin/tk login
+./bin/tk whoami
+./bin/tk project new DEMO "Demo project"
+./bin/tk project ls
+./bin/tk new DEMO "Fix the release checklist"
+./bin/tk ls -project DEMO
+./bin/tk comment DEMO-1 "Ready for review"
+./bin/tk transition DEMO-1 2
+./bin/tk get DEMO-1
 ```
 
-## publish image ghcr.io/simonski/ticket
-
-> Note: this will (should) then be picked up by the watchtower on exe.dev
-
-```shell
-make publish
-```
-
-## publish to homebrew (simonski/tap)
-
-```shell
-make release
-```
-
-## deploy to .exe.xyz 
-
-Note: only ecessary first time to get the assets there, then compose will 
-
-```shell
-make deploy
-```
-
----
-
-### Server setup
-
-```bash
-# create the database once (server-side)
-tk initdb --force
-
-# now run the server
-tk server
-```
-
-### Configure client access
-
-```bash
-export TICKET_URL=https://localhost:8080
-export TICKET_USERNAME=admin
-export TICKET_PASSWORD=password
-tk ls
-
-tk register -username alice -email alice@example.com -password secret12
-tk whoami
-```
-
----
-
-## Key concepts
-
-| Concept | Example |
-|---------|---------|
-| Project | `CUS` — Customer Portal |
-| Ticket key | `CUS-42` |
-| Ticket types | `task`, `bug`, `epic`, `story`, `spike`, `chore`, `note`, `question`, `requirement`, `decision` |
-| Lifecycle | `stage/state` e.g. `develop/active` |
-| Stages | `design → develop → test → done` |
-| States | `idle`, `active`, `success`, `fail` |
-
-Setting state to `success` auto-advances to the next stage.
-
----
-
-## Project resolution
-
-`tk` determines the active project in this order:
-
-1. **Explicit** — `-project_id <prefix>` flag or `TICKET_PROJECT` environment variable.
-2. **Git remote** — if the current directory (or a parent, up to your home folder) is a git repo and its `origin` remote is registered to a project, that project is used automatically.
-3. **Default project** — the project set as your account default (via `tk project set-default`).
-
-Register a git repository to a project:
-
-```bash
-# from inside the git repo
-tk init                  # registers this repo's origin remote and reviews its tk skill
-# or register an existing project
-tk project repo add github.com/acme/widget.git -project_id CUS
-```
-
-Override for a single command:
-
-```bash
-tk ls -project_id CUS
-# or set for a shell session
-export TICKET_PROJECT=CUS
-```
-
-## Daily workflow
-
-```bash
-tk project create -prefix CUS -title "Customer Portal"
-# from inside the repo, git detection picks up CUS automatically
-tk summary                            # daily overview
-tk ls                                 # list open tickets
-TASK_ID=$(tk add -printid "Fix login timeout")   # create a task
-tk bug "Token expires too early"      # create a bug
-tk epic "Authentication"              # create an epic
-tk undraft -id "$TASK_ID"             # new tickets start in draft
-
-tk complete -id "$TASK_ID"            # mark the created task complete
-```
-
----
-
-## Terminal UI
-
-```bash
-tk -g
-```
-
-Full-screen terminal UI. Navigate with Tab / arrow keys.  
-Tabs: **Home · Projects · Ideas · Tickets · Workflows · Config**
-
----
-
-## Reproducible example scenario (todo app planning)
-
-Use the dedicated tutorial to seed a realistic project with Workflow, epics, tasks,
-labels, dependencies, time entries, and decision/idea artifacts:
-
-Hands-on end-to-end workflow: [TUTORIAL.md](./TUTORIAL.md).
-
----
-
-## Using with Claude Code
-
-Install the bundled skill into your repository:
-
-```bash
-tk skill install
-```
-
-`tk skill print` prints the bundled skill to stdout. `tk skill uninstall` removes
-the repository copy. Repeating `tk init` reports the existing project and
-offers to install or update an absent or older skill. `tk skill install` also
-checks the installed version before updating it.
-
-Claude will then query and update tickets automatically during coding sessions:
-reading live ticket state, logging time, creating bugs, and recording decisions.
-
----
-
-## Environment variables
-
-| Variable | Purpose |
-|----------|---------|
-| `TICKET_HOME` | Override the global Ticket home directory (default `~/.config/ticket`) |
-| `TICKET_URL` | Base URL for the running Ticket server (defaults to `https://ticket.simonski.com` when unset) |
-| `TICKET_USERNAME` | Username for API authentication |
-| `TICKET_PASSWORD` | Password for API authentication |
-| `TICKET_PROJECT` | Force a specific project prefix (overrides git detection and default project) |
-| `TICKET_TIMEOUT` | Remote HTTP timeout in seconds for CLI API calls (default `5`, clamped to `1..30`) |
-| `AGENT_ID` | Agent UUID for `tk agent run` |
-| `AGENT_PASSWORD` | Agent password for `tk agent run` |
-| `TICKET_AGENT_LLM` | Override default LLM command (default: `claude`) |
-
-Set `TICKET_URL`, `TICKET_USERNAME`, and `TICKET_PASSWORD` to connect the CLI to a server.
-
-Global client configuration lives in `~/.config/ticket/` (or `$TICKET_HOME/`): `preferences.json` for TUI settings and `credentials.json` for stored tokens. There is no per-repository config file.
+Use `tk ls -a` to include Done issues. Use `tk tui` for the terminal interface. The setup guide explains tailnet deployment and imports. [Server and CLI guide](./TICKET_SERVER.md)

@@ -73,15 +73,18 @@ func (s *Server) boards(w http.ResponseWriter, r *http.Request, a actor) error {
 }
 func (s *Server) createBoard(w http.ResponseWriter, r *http.Request, a actor) error {
 	var in struct {
-		Name, Type, ProjectKeyOrId string
-		Location                   struct{ ProjectKeyOrId string }
+		Name, Type     string
+		ProjectKeyOrID string `json:"projectKeyOrId"`
+		Location       struct {
+			ProjectKeyOrID string `json:"projectKeyOrId"`
+		}
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		return err
 	}
-	ref := in.ProjectKeyOrId
+	ref := in.ProjectKeyOrID
 	if ref == "" {
-		ref = in.Location.ProjectKeyOrId
+		ref = in.Location.ProjectKeyOrID
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	if (in.Type != "scrum" && in.Type != "kanban") || in.Name == "" || len(in.Name) > 160 {
@@ -171,7 +174,7 @@ func (s *Server) planningIssues(w http.ResponseWriter, r *http.Request, a actor,
 	var total int
 	params := append([]any{a.ID, a.Admin}, q.args...)
 	params = append(params, args...)
-	if queryErr := s.db.QueryRowContext(r.Context(), "SELECT COUNT(*)"+issueFrom+issueVisibility+" AND ("+q.where+")"+where, params...).Scan(&total); queryErr != nil {
+	if queryErr := s.db.QueryRowContext(r.Context(), "SELECT COUNT(*)"+issueFrom+issueVisibility+" AND ("+q.where+")"+where, params...).Scan(&total); queryErr != nil { // #nosec G202 -- The parser emits fixed SQL expressions and binds every value as an argument.
 		return queryErr
 	}
 	writeJSON(w, 200, object{"issues": out, "startAt": start, "maxResults": limit, "total": total, "isLast": start+len(out) >= total})

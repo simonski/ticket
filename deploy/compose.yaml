@@ -2,15 +2,13 @@ services:
   ticket:
     image: ghcr.io/simonski/ticket:latest
     user: "${TICKET_UID:?Set TICKET_UID}:${TICKET_GID:?Set TICKET_GID}"
-    labels:
-      - com.centurylinklabs.watchtower.enable=true
     environment:
       TICKET_DATA_DIR: /data
-      TICKET_DB_PATH: /data/ticket.db
+      TICKET_DB_PATH: /data/ticket-server.db
       TICKET_SERVER_ADDR: 0.0.0.0:8080
-      TICKET_ADMIN_PASSWORD: ${TICKET_ADMIN_PASSWORD:?Set TICKET_ADMIN_PASSWORD before first boot}
+      TICKET_URL: ${TICKET_URL:-http://127.0.0.1:8080}
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./data:/data
     restart: unless-stopped
@@ -19,28 +17,8 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/healthz"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
       interval: 30s
       timeout: 5s
       start_period: 10s
       retries: 3
-
-  watchtower:
-    image: containrrr/watchtower:latest
-    command:
-      - --label-enable
-      - --cleanup
-      - --interval
-      - "30"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /home/exedev/.docker/config.json:/config.json
-    deploy:
-      resources:
-        limits:
-          memory: 256m
-          cpus: "0.50"
-    read_only: true
-    security_opt:
-      - no-new-privileges:true
-    restart: unless-stopped

@@ -16,10 +16,10 @@ Use the following paths depending on what you need:
 
 Please check:
 
-1. [README.md](./README.md)
-2. [QUICKSTART.md](./QUICKSTART.md)
-3. [USER_GUIDE.md](./USER_GUIDE.md)
-4. [TESTING.md](./TESTING.md)
+1. [README](../README.md)
+2. [Quickstart](../docs/QUICKSTART.md)
+3. [Server and CLI guide](../docs/TICKET_SERVER.md)
+4. [Testing guide](../docs/TESTING.md)
 
 When reporting a problem, include:
 

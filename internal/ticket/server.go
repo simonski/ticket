@@ -58,9 +58,10 @@ func Open(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
-	err = transaction(context.Background(), db, initializeSchema)
+	ctx := context.Background()
+	err = transaction(ctx, db, func(tx *sql.Tx) error { return initializeSchema(ctx, tx) })
 	if err == nil {
-		_, err = db.Exec("PRAGMA journal_mode = WAL")
+		_, err = db.ExecContext(ctx, "PRAGMA journal_mode = WAL")
 	}
 	if err != nil {
 		_ = db.Close()
@@ -69,15 +70,15 @@ func Open(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-func initializeSchema(tx *sql.Tx) error {
+func initializeSchema(ctx context.Context, tx *sql.Tx) error {
 	const applicationID = 1414214146
 	const schemaVersion = 4
 	var current, version int
-	if err := tx.QueryRow("PRAGMA application_id").Scan(&current); err != nil {
+	if err := tx.QueryRowContext(ctx, "PRAGMA application_id").Scan(&current); err != nil {
 		return err
 	}
 	if current == applicationID {
-		if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 			return err
 		}
 		if version == schemaVersion {
@@ -88,39 +89,39 @@ func initializeSchema(tx *sql.Tx) error {
 		}
 	} else {
 		var populated bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%')").Scan(&populated); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%')").Scan(&populated); err != nil {
 			return err
 		}
 		if current != 0 || populated {
-			return errors.New("database belongs to a different application; use a new destination and run tk workspace migrate-ticket")
+			return errors.New("database belongs to a different application; use a new destination and run tk migrate-ticket")
 		}
-		if err := applySchema(tx, "schema.sql"); err != nil {
+		if err := applySchema(ctx, tx, "schema.sql"); err != nil {
 			return err
 		}
 	}
 	if version < 2 {
-		if err := applySchema(tx, "search_text.sql"); err != nil {
+		if err := applySchema(ctx, tx, "search_text.sql"); err != nil {
 			return err
 		}
 	}
 	if version < 3 {
-		if err := applySchema(tx, "auth_settings.sql"); err != nil {
+		if err := applySchema(ctx, tx, "auth_settings.sql"); err != nil {
 			return err
 		}
 	}
-	if err := applySchema(tx, "username_settings.sql"); err != nil {
+	if err := applySchema(ctx, tx, "username_settings.sql"); err != nil {
 		return err
 	}
-	_, err := tx.Exec(fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", applicationID, schemaVersion))
+	_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", applicationID, schemaVersion))
 	return err
 }
 
-func applySchema(tx *sql.Tx, path string) error {
+func applySchema(ctx context.Context, tx *sql.Tx, path string) error {
 	schema, err := embedded.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(string(schema))
+	_, err = tx.ExecContext(ctx, string(schema))
 	return err
 }
 
@@ -141,17 +142,6 @@ func New(db *sql.DB, config Config) (*Server, error) {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Keep clients of the preview API working after the public namespace change.
-	if strings.HasPrefix(r.URL.Path, "/tk2/") {
-		request := r.Clone(r.Context())
-		request.URL.Path = "/ticket/" + strings.TrimPrefix(r.URL.Path, "/tk2/")
-		if strings.HasPrefix(r.URL.RawPath, "/tk2/") {
-			request.URL.RawPath = "/ticket/" + strings.TrimPrefix(r.URL.RawPath, "/tk2/")
-		} else {
-			request.URL.RawPath = ""
-		}
-		r = request
-	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")

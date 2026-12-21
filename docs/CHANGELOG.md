@@ -2,6 +2,12 @@
 
 All notable changes to the Ticket project are documented here.
 
+## Unreleased
+
+- The top-level CLI commands now use the Ticket server API.
+- The former server and CLI have been retired. Use `tk migrate-ticket` with a backup of the previous database schema.
+- The embedded OpenAPI document is the current HTTP contract.
+
 ## [0.1.1103] - 2026-06-23
 
 ### Added

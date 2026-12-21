@@ -38,7 +38,7 @@ make test-all    # All tests must pass before you start
 > every invocation. Use `make build-dev` when you want a development build
 > without changing the version.
 
-See [docs/ONBOARDING.md](docs/ONBOARDING.md) for a full onboarding walkthrough.
+See [Developer guide](../docs/DEVELOPER_GUIDE.md) for setup instructions.
 
 ---
 
@@ -92,37 +92,20 @@ Rules:
 - [ ] Lint passes (`make lint`)
 - [ ] Ticket ID in PR title
 - [ ] Documentation updated if behaviour changed
-- [ ] Coverage thresholds still met
 ```
 
 ---
 
 ## Testing expectations
 
-All code changes require tests. See [TESTING.md](TESTING.md) for the full test
+All code changes require tests. See [Testing guide](../docs/TESTING.md) for the full test
 strategy. Short version:
 
 | Type | Location | Run with |
 |------|----------|----------|
-| Unit (Go) | `*_test.go` alongside source | `make test-unit` |
-| Integration (Go) | `libticket/`, `internal/client/`, `internal/server/` | `make test-integration` |
-| Contract | `libticket/contract_test.go` | included in integration |
-| E2E (Playwright) | `tests/playwright/` | `make test-browser` |
-
-**Golden rule**: the contract tests in `libticket/contract_test.go` run the same
-suite against both `LocalService` and `HTTPService`. If you add a `Service`
-method, add a contract test for it.
-
-Coverage thresholds (enforced in CI):
-
-| Package | Threshold |
-|---------|-----------|
-| `cmd/tk` | 55% |
-| `libticket` | 65% |
-| `internal/client` | 55% |
-| `internal/store` | 69% |
-| `internal/server` | 63% |
-| `internal/config` | 70% |
+| Server and password tests | `internal/ticket`, `internal/password` | `make test` |
+| CLI and API fixtures | `cmd/tk`, `internal/ticket` | `make test-api` |
+| Browser and CLI end-to-end | `tests/playwright` | `make test-browser` |
 
 ---
 
