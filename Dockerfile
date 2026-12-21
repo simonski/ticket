@@ -1,5 +1,8 @@
 # ── Stage 1: build ───────────────────────────────────────────────────────────
-FROM golang:1.26.4-alpine@sha256:3ad57304ad93bbec8548a0437ad9e06a455660655d9af011d58b993f6f615648 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
+
+ARG TARGETOS
+ARG TARGETARCH
 
 WORKDIR /src
 
@@ -12,34 +15,34 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    GOOS=linux GOARCH=amd64 go build -o /out/tk ./cmd/tk
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /out/tk ./cmd/tk
 
 FROM scratch AS artifact
 
 COPY --from=builder /out/tk /tk-linux
 
 # ── Stage 2: runtime ────────────────────────────────────────────────────────
-FROM alpine:3.21@sha256:c3f8e73fdb79deaebaa2037150150191b9dcbfba68b4a46d70103204c53f4709
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
-RUN apk add --no-cache ca-certificates
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates
 
 # Non-root user for the runtime container
-RUN adduser -D -h /home/ticket ticket
+RUN addgroup -S -g 1000 ticket && adduser -S -D -u 1000 -G ticket -h /home/ticket ticket
 RUN mkdir -p /data /home/ticket && chown -R ticket:ticket /data /home/ticket
-ENV TICKET_HOME=/data
 ENV TICKET_DATA_DIR=/data
-ENV TICKET_DB_PATH=/data/ticket.db
+ENV TICKET_DB_PATH=/data/ticket-server.db
 ENV TICKET_SERVER_ADDR=0.0.0.0:8080
 WORKDIR /home/ticket
 
 COPY --from=builder /out/tk /usr/local/bin/tk
 COPY --chmod=755 deploy/entrypoint.sh /usr/local/bin/entrypoint.sh
 
+USER ticket
 EXPOSE 8080
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- http://localhost:8080/api/healthz || exit 1
+  CMD wget -qO- http://localhost:8080/healthz || exit 1
 
 ENTRYPOINT ["entrypoint.sh"]
 CMD []

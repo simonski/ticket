@@ -3,17 +3,12 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/simonski/ticket/internal/config"
-	"github.com/simonski/ticket/internal/store"
 )
 
 func runVersion(args []string) error {
@@ -30,7 +25,7 @@ func runUpgrade(args []string) error {
 	}
 
 	localVersion := strings.TrimSpace(embeddedVersion)
-	repoVersion, err := fetchRepoVersion()
+	repoVersion, err := defaultFetchRepoVersion()
 	if err != nil {
 		return errors.New("Unable to check for updates right now. Check your network connection and try again.")
 	}
@@ -42,73 +37,10 @@ func runUpgrade(args []string) error {
 	case 0:
 		fmt.Printf("You are on the latest version (%s)\n", localVersion)
 	case -1:
-		fmt.Println("A newer version of tk is available, upgrade using `go install github.com/simonski/ticket@latest`")
+		fmt.Println("A newer version of tk is available, upgrade using `brew upgrade simonski/tap/ticket`")
 	default:
 		fmt.Println("Your local copy is newer than the repo")
 	}
-	return nil
-}
-
-// runUpgradeDatabase upgrades a database IN PLACE, applying any pending additive
-// schema migrations (missing tables/columns) and stamping the current schema
-// version. It takes a timestamped .bak copy first unless -no-backup is given.
-// The tk server also performs this upgrade automatically on startup.
-func runUpgradeDatabase(args []string) error {
-	fs := flag.NewFlagSet("upgrade-database", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
-	dbPath := fs.String("f", "", "SQLite database file (default: resolved/local database)")
-	noBackup := fs.Bool("no-backup", false, "do not retain the verified pre-upgrade backup on success (a backup is always taken and used for rollback)")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if len(fs.Args()) != 0 {
-		return errors.New("usage: tk admin upgrade-database [-f <db>] [-no-backup]")
-	}
-
-	path := strings.TrimSpace(*dbPath)
-	if path == "" {
-		if resolved, err := config.ResolveURL(); err == nil {
-			path = strings.TrimSpace(resolved.DBPath)
-		}
-	}
-	if path == "" {
-		def, err := defaultDatabasePath()
-		if err != nil {
-			return err
-		}
-		path = def
-	}
-	if path == "" {
-		return errors.New("could not resolve a local database; pass -f <db>")
-	}
-	if _, err := os.Stat(path); err != nil {
-		return fmt.Errorf("database not found at %s: %w", path, err)
-	}
-
-	// The upgrade always takes a WAL-checkpointed, integrity-verified backup
-	// internally and rolls back from it if the migration fails, so a safety
-	// backup can no longer be skipped. The -no-backup flag is retained for
-	// compatibility and now only suppresses retention of that backup on success.
-	res, err := store.UpgradeInPlaceWithBackup(context.Background(), path)
-	if err != nil {
-		return err
-	}
-	if res.BackupPath != "" {
-		if *noBackup {
-			_ = os.Remove(res.BackupPath)
-			for _, suffix := range []string{"-wal", "-shm"} {
-				_ = os.Remove(res.BackupPath + suffix)
-			}
-		} else {
-			fmt.Printf("backup written: %s\n", res.BackupPath)
-		}
-	}
-	if res.From == store.CurrentSchemaVersion {
-		fmt.Printf("upgraded %s in place (schema version %d; re-applied pending column migrations)\n", path, store.CurrentSchemaVersion)
-	} else {
-		fmt.Printf("upgraded %s in place (schema version %d -> %d)\n", path, res.From, res.To)
-	}
-	fmt.Println("restart the tk server to pick up the upgraded database")
 	return nil
 }
 
@@ -116,7 +48,7 @@ func defaultFetchRepoVersion() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, repoVersionURL, http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://raw.githubusercontent.com/simonski/ticket/refs/heads/main/cmd/tk/VERSION", http.NoBody)
 	if err != nil {
 		return "", err
 	}

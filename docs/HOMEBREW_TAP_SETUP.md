@@ -25,29 +25,19 @@ git add . && git commit -m "init"
 gh repo create simonski/homebrew-tap --public --source=. --push
 ```
 
-## Each release
+## Publish a release
 
-1. In the ticket repo:
-   ```bash
-   make release          # builds all platforms, creates the GitHub release, and updates the tap
-   ```
+1. Run `make release-prepare` on a release branch to bump the version.
+2. Run `make release-checksums release-sbom release-formula` with an empty or dedicated `DIST_DIR`.
+3. Commit the version and generated formula and merge them through a pull request.
+4. Publish the four archives, `checksums.txt` and `sbom.cdx.json` on the public tap repository under `ticket-v<VERSION>`.
+5. Run `make homebrew` with the same `DIST_DIR` to publish the formula with the checksums of those archives.
 
-2. To push the formula to the tap separately:
-   ```bash
-   make homebrew
-   ```
+## Install
 
-## Users install with
-
-```bash
-brew tap simonski/tap
-brew install ticket
-```
-
-Or in one line (no prior tap needed):
-
-```bash
+```sh
 brew install simonski/tap/ticket
+tk version
 ```
 
-Both `ticket` and `tk` commands are installed.
+If Homebrew asks for trust, run `brew trust --formula simonski/tap/ticket` before installing.

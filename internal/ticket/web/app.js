@@ -427,8 +427,12 @@ async function issueDetail(key) {
   const entries = comments.map(c => group('comment', el('strong', c.author?.displayName || 'Unknown'),
     el('p', textDoc(c.body), { class: 'detail-text' }), el('small', shortDate(c.created))));
   const source = f.backlogSource;
+  const sourceURL = source && URL.parse(source.projectUrl);
+  const sourceLabel = source && `Project ${source.projectId} · ${source.taskId}`;
   const backlog = source && group('panel stack', el('h3','Backlog source'),
-    el('a',`Project ${source.projectId} · ${source.taskId}`,{href:source.projectUrl}),
+    sourceURL && ['https:', 'http:'].includes(sourceURL.protocol)
+      ? el('a', sourceLabel, { href: sourceURL.href })
+      : el('span', sourceLabel),
     block(`Source status: ${source.status}${source.progress == null ? '' : ' · Progress: ' + source.progress + '%'}`),
     source.archived && block('Archived in Backlog'),
     source.blocker && el('p',source.blocker,{class:'detail-text'}));

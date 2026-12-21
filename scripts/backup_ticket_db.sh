@@ -1,32 +1,28 @@
 #!/usr/bin/env bash
-
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TK_BIN="${TK_BIN:-$ROOT_DIR/bin/tk}"
-TICKET_HOME_DIR="${TICKET_HOME:-$ROOT_DIR/.ticket}"
-BACKUP_DIR="${BACKUP_DIR:-$TICKET_HOME_DIR/backups}"
-KEEP_DAYS="${KEEP_DAYS:-30}"
+python3 - "${TICKET_DB_PATH:-ticket-server.db}" "${BACKUP_DIR:-backups}" <<'PY'
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+import os
+import sqlite3
+import sys
 
-if [[ ! -x "$TK_BIN" ]]; then
-	echo "tk binary not found at $TK_BIN" >&2
-	echo "Build it first: make build-dev" >&2
-	exit 1
-fi
-
-if ! [[ "$KEEP_DAYS" =~ ^[0-9]+$ ]]; then
-	echo "KEEP_DAYS must be an integer, got: $KEEP_DAYS" >&2
-	exit 1
-fi
-
-mkdir -p "$BACKUP_DIR"
-
-timestamp="$(date +%Y%m%d-%H%M%S)"
-snapshot_file="$BACKUP_DIR/ticket-$timestamp.json"
-
-"$TK_BIN" export -o "$snapshot_file"
-gzip -f "$snapshot_file"
-
-find "$BACKUP_DIR" -name "ticket-*.json.gz" -mtime +"$KEEP_DAYS" -delete
-
-echo "backup written: $snapshot_file.gz"
+source = Path(sys.argv[1]).resolve(strict=True)
+directory = Path(sys.argv[2])
+directory.mkdir(parents=True, exist_ok=True)
+stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as live:
+    destination = directory / f"ticket-{stamp}.db"
+    os.close(os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    try:
+        with closing(sqlite3.connect(destination)) as snapshot:
+            live.backup(snapshot)
+            if snapshot.execute("PRAGMA quick_check").fetchone() != ("ok",):
+                raise RuntimeError("backup did not pass SQLite quick_check")
+    except BaseException:
+        destination.unlink()
+        raise
+print(destination)
+PY

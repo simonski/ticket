@@ -19,7 +19,6 @@ import (
 )
 
 const sessionCookie = "ticket_session"
-const legacySessionCookie = "tk2_session"
 const googleCookie = "ticket_google"
 
 type googleAuth struct {
@@ -85,11 +84,8 @@ func (s *Server) identify(r *http.Request) (actor, string, error) {
 			token, expected = value, "api"
 		}
 	} else {
-		for _, name := range []string{sessionCookie, legacySessionCookie} {
-			if cookie, err := r.Cookie(name); err == nil {
-				token, expected = cookie.Value, "session"
-				break
-			}
+		if cookie, err := r.Cookie(sessionCookie); err == nil {
+			token, expected = cookie.Value, "session"
 		}
 	}
 	if token == "" {
@@ -132,14 +128,12 @@ func (s *Server) authRoutes() {
 			writeError(w, failure{403, "Invalid origin"})
 			return
 		}
-		for _, name := range []string{sessionCookie, legacySessionCookie} {
-			if cookie, err := r.Cookie(name); err == nil {
-				if _, err = s.db.ExecContext(r.Context(), "DELETE FROM credentials WHERE digest=? AND kind IN ('session','password-setup')", digest(cookie.Value)); err != nil {
-					writeError(w, err)
-					return
-				}
-				s.cookie(w, name, "", -1)
+		if cookie, err := r.Cookie(sessionCookie); err == nil {
+			if _, err = s.db.ExecContext(r.Context(), "DELETE FROM credentials WHERE digest=? AND kind IN ('session','password-setup')", digest(cookie.Value)); err != nil {
+				writeError(w, err)
+				return
 			}
+			s.cookie(w, sessionCookie, "", -1)
 		}
 		writeJSON(w, 204, nil)
 	})

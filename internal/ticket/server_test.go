@@ -13,8 +13,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/simonski/ticket/internal/store"
 )
 
 type fixture struct {
@@ -395,11 +393,18 @@ func TestTicketMigrationAndRollback(t *testing.T) {
 	f := testServer(t)
 	f.user("admin")
 	path := filepath.Join(t.TempDir(), "ticket.db")
-	legacy, err := store.Open(path)
+	legacy, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	queries := []string{
+		`CREATE TABLE users(user_id,username,password_hash,role,display_name,email)`,
+		`CREATE TABLE projects(project_id,prefix,title,visibility)`,
+		`CREATE TABLE project_members(project_id,user_id,role)`,
+		`CREATE TABLE tickets(ticket_id,project_id,parent_id,type,title,created_by,draft DEFAULT 0,assignee DEFAULT '',complete DEFAULT 0)`,
+		`CREATE TABLE comments(id INTEGER PRIMARY KEY,item_id,user_id,comment,created_at DEFAULT CURRENT_TIMESTAMP)`,
+		`CREATE TABLE dependencies(project_id,ticket_id,depends_on,created_by)`,
+		`CREATE TABLE ticket_history(id INTEGER PRIMARY KEY,project_id,ticket_id,event_type,payload,created_by,created_at DEFAULT CURRENT_TIMESTAMP)`,
 		`INSERT INTO users(user_id,username,password_hash,role,display_name,email) VALUES ('legacy','legacy','x','admin','Legacy User','legacy@example.test')`,
 		`INSERT INTO projects(project_id,prefix,title,visibility) VALUES (100,'OLD','Old project','private')`,
 		`INSERT INTO project_members(project_id,user_id,role) VALUES (100,'legacy','owner')`,

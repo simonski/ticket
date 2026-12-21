@@ -331,7 +331,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request, a actor) error {
 	if r.URL.Path == platform+"/search" {
 		var total int
 		params := append([]any{a.ID, a.Admin}, query.args...)
-		if queryErr := s.db.QueryRowContext(r.Context(), "SELECT COUNT(*)"+issueFrom+issueVisibility+" AND ("+query.where+")", params...).Scan(&total); queryErr != nil {
+		if queryErr := s.db.QueryRowContext(r.Context(), "SELECT COUNT(*)"+issueFrom+issueVisibility+" AND ("+query.where+")", params...).Scan(&total); queryErr != nil { // #nosec G202 -- The parser emits fixed SQL expressions and binds every value as an argument.
 			return queryErr
 		}
 		result["startAt"], result["maxResults"], result["total"] = in.StartAt, in.MaxResults, total

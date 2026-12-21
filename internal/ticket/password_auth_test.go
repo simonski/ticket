@@ -9,7 +9,6 @@ import (
 
 func TestLocalAdminBootstrapAndPasswordRotation(t *testing.T) {
 	f := testServer(t)
-	t.Setenv("TICKET_FAST_HASH", "1")
 	local, err := New(f.db, Config{BaseURL: "http://127.0.0.1:8080"})
 	if err != nil {
 		t.Fatal(err)
@@ -70,8 +69,9 @@ func TestGoogleSettingsVisibilityAndDisable(t *testing.T) {
 	}
 	f.req("admin", "PUT", "/ticket/admin/google", object{"enabled": false}, 204)
 	f.req("", "GET", "/auth/google", nil, 503)
-	legacy := f.req("admin", "GET", "/tk2/admin/registration", nil, 200)
-	if legacy["mode"] != "disabled" {
-		t.Fatal(legacy)
+	settings := f.req("admin", "GET", "/ticket/admin/registration", nil, 200)
+	if settings["mode"] != "disabled" {
+		t.Fatal(settings)
 	}
+	f.req("admin", "GET", "/api/projects", nil, 404)
 }

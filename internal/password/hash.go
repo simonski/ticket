@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 
@@ -19,20 +18,13 @@ const (
 	keyLength   = 32
 )
 
-func hashParams() (memory, iterations uint32) {
-	if os.Getenv("TICKET_FAST_HASH") == "1" {
-		return 1024, 1
-	}
-	return 64 * 1024, 4
-}
-
 func Hash(plain string) (string, error) {
 	salt := make([]byte, saltLength)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("read salt: %w", err)
 	}
 
-	memory, iterations := hashParams()
+	const memory, iterations = 64 * 1024, 4
 	hash := argon2.IDKey([]byte(plain), salt, iterations, memory, parallelism, keyLength)
 
 	return fmt.Sprintf(
@@ -63,7 +55,7 @@ type argonParams struct {
 
 func parse(encoded string) (params argonParams, salt, hash []byte, err error) {
 	parts := strings.Split(encoded, "$")
-	if len(parts) != 6 || parts[1] != "argon2id" {
+	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" || parts[2] != "v=19" {
 		return argonParams{}, nil, nil, errors.New("invalid argon2id hash")
 	}
 
@@ -83,10 +75,17 @@ func parse(encoded string) (params argonParams, salt, hash []byte, err error) {
 		case "t":
 			params.iterations = uint32(value)
 		case "p":
-			params.parallelism = uint8(value) // #nosec G115 -- parallelism is stored as uint8 in argon2id format; values > 255 are rejected by argon2.IDKey
+			if value == 0 || value > 16 {
+				return argonParams{}, nil, nil, errors.New("invalid argon2id parallelism")
+			}
+			params.parallelism = uint8(value)
 		default:
 			return argonParams{}, nil, nil, fmt.Errorf("unknown argon2id param %q", kv[0])
 		}
+	}
+
+	if params.memory < 8*uint32(params.parallelism) || params.memory > 256*1024 || params.iterations == 0 || params.iterations > 16 || params.parallelism == 0 {
+		return argonParams{}, nil, nil, errors.New("invalid argon2id params")
 	}
 
 	salt, err = base64.RawStdEncoding.DecodeString(parts[4])
@@ -96,6 +95,9 @@ func parse(encoded string) (params argonParams, salt, hash []byte, err error) {
 	hash, err = base64.RawStdEncoding.DecodeString(parts[5])
 	if err != nil {
 		return argonParams{}, nil, nil, fmt.Errorf("decode hash: %w", err)
+	}
+	if len(salt) != saltLength || len(hash) != keyLength {
+		return argonParams{}, nil, nil, errors.New("invalid argon2id salt or digest length")
 	}
 	return params, salt, hash, nil
 }

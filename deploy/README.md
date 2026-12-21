@@ -1,41 +1,19 @@
-# Deploying ticket
+# Deploy Ticket
 
-This bundle is deployed to the EXE_DEV target via `make deploy` from the repo root. Once copied, use the included `Makefile` to manage the service.
+Set `TICKET_URL` in `.env` to the public HTTPS origin used by your reverse proxy or tailnet. The container publishes port 8080 on host loopback for the reverse proxy and stores its SQLite database in `./data/ticket-server.db`. The default container user is UID and GID 1000. If upgrading an older root-run container, back up its database and give the configured user ownership of the database directory and files before starting the new image.
 
-## First-time setup
-
-Log Docker into GHCR with a GitHub Personal Access Token that has package read access:
-
-```bash
-echo "<YOUR_GITHUB_PAT>" | docker login ghcr.io -u simonski --password-stdin
-```
-
-Then run setup — it creates `.env` from the template and pre-owns the data directory with the correct UID/GID from the container image:
-
-```bash
+```sh
 make setup
 ```
 
-Edit `.env` to set `TICKET_UID`, `TICKET_GID`, and `TICKET_ADMIN_PASSWORD`:
+Review `.env`, then set the administrator password in a one-off container and start the service.
 
-```bash
-$EDITOR .env
+```sh
+make admin-password
+make up
+make logs
 ```
 
-## Running
+To apply a new release, run `docker compose --env-file .env pull ticket` and then `make up`. When upgrading the old deployment bundle, run `docker compose --env-file .env up -d --remove-orphans` once to remove its Watchtower sidecar.
 
-```bash
-make up      # start in background
-make down    # stop
-make logs    # follow logs
-```
-
-## Upgrading the database
-
-The `tk` binary (deployed to `~/tk`) can run database migrations directly on the host:
-
-```bash
-~/tk migrate
-```
-
-Run this before restarting the container after an upgrade that includes schema changes.
+To import a backup from the previous schema, run `tk migrate-ticket` with a distinct destination file and verify the import before deploying it. [Server guide](../docs/TICKET_SERVER.md)

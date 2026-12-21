@@ -1,4 +1,4 @@
-.PHONY: setup up down logs
+.PHONY: setup admin-password up down logs
 
 COMPOSE := docker compose --env-file ./.env -f ./compose.yaml
 
@@ -15,6 +15,9 @@ setup:
 	sudo chown -R $$uid:$$gid ./data; \
 	sudo chmod 750 ./data; \
 	echo "data/ owned by $$uid:$$gid"
+
+admin-password:
+	$(COMPOSE) run --rm ticket admin-password --db /data/ticket-server.db
 
 up:
 	$(COMPOSE) up -d

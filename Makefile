@@ -1,4 +1,4 @@
-.PHONY: help default build build-dev build-bin build-linux caddy setup setup-go setup-node setup-playwright bump-version sync-openapi-version validate-openapi backup-db test test-fast test-all test-go test-go-race test-go-cover test-unit test-api-smoke test-cli test-contract test-store test-integration test-api test-api-cli test-browser test-browser-full test-browser-site2 test-quickstart test-quickstart-bin test-tk-test test-todo-example test-todo-example-bin testscripts testscripts-bin test-final-shell-bin lint vulncheck ci-bootstrap ci-bootstrap-verify ci-bootstrap-browser ci-bootstrap-publish ci ci-verify ci-browser ci-publish clean release release-prepare release-build release-checksums release-formula homebrew release-sbom release-publish release-commit release-clean docker docker-push publish docker-up docker-down deploy
+.PHONY: help default build build-dev build-bin build-linux caddy setup setup-go setup-node setup-playwright bump-version sync-openapi-version validate-openapi backup-db test test-fast test-all test-go test-go-race test-go-cover test-unit test-cli test-api test-api-cli test-browser test-browser-full lint vulncheck ci-bootstrap ci-bootstrap-verify ci-bootstrap-browser ci-bootstrap-publish ci ci-verify ci-browser ci-publish clean release release-prepare release-build release-checksums release-formula homebrew release-sbom release-publish release-commit release-clean docker docker-push publish docker-up docker-down deploy
 
 VERSION_FILE  := cmd/tk/VERSION
 VERSION       := $(shell cat $(VERSION_FILE) 2>/dev/null | tr -d '[:space:]')
@@ -34,12 +34,12 @@ help:
 	@printf "  make clean            Remove built binaries from ./bin.\n\n"
 	@printf "Test & lint:\n"
 	@printf "  make test             Fast default: unit tests.\n"
-	@printf "  make test-fast        Developer loop: unit + Go API smoke.\n"
+	@printf "  make test-fast        Go tests for the CLI and server.\n"
 	@printf "  make test-api         CLI/API contract tests.\n"
-	@printf "  make test-browser     Browser suite (site2, live UI).\n"
+	@printf "  make test-browser     Browser and CLI end-to-end test.\n"
 	@printf "  make test-browser-full  Full browser end-to-end suite.\n"
-	@printf "  make test-all         Everything: unit + api + browser + docs/harness.\n"
-	@printf "  make test-go-cover    Go tests with per-package coverage thresholds.\n"
+	@printf "  make test-all         Run the Go and browser suites.\n"
+	@printf "  make test-go-cover    Report Go test coverage.\n"
 	@printf "  make lint             golangci-lint + gosec.\n"
 	@printf "  make vulncheck        govulncheck on all Go packages.\n\n"
 	@printf "CI (mirrors GitHub Actions):\n"
@@ -57,8 +57,8 @@ help:
 	@printf "Granular test-*, release-*, ci-bootstrap-*, and *-bin sub-targets exist for\n"
 	@printf "composition and CI; see the Makefile for the full list.\n\n"
 # build compiles the binary WITHOUT touching the version. The version (and the
-# openapi.yaml version) only advance when publishing/releasing (see publish /
-# release), so day-to-day builds never churn cmd/tk/VERSION or docs/api/openapi.yaml.
+# OpenAPI version) only advance when publishing/releasing (see publish /
+# release), so day-to-day builds never churn cmd/tk/VERSION or internal/ticket/openapi.json.
 build: build-bin
 
 build-dev:
@@ -83,7 +83,7 @@ setup-go:
 	go mod download
 	go install golang.org/x/vuln/cmd/govulncheck@latest
 	go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@latest
-	go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
 	go install github.com/securego/gosec/v2/cmd/gosec@latest
 
 lint:
@@ -97,7 +97,7 @@ setup-node:
 	npm ci
 
 setup-playwright:
-	@if ! npx playwright install --list 2>/dev/null | grep -q '/chromium-'; then npx playwright install chromium; fi
+	npx playwright install chromium
 
 bump-version:
 	@if [ ! -f "$(VERSION_FILE)" ]; then \
@@ -113,120 +113,59 @@ bump-version:
 	fi
 
 sync-openapi-version:
-	@perl -0pi -e 's/^(  version: ).*/$${1}$(VERSION)/m' docs/api/openapi.yaml
+	@perl -pi -e 's/("info":.*?"version":")[^"]+/$${1}$(VERSION)/' internal/ticket/openapi.json
 
 release-prepare:
 	@$(MAKE) bump-version
 	@$(MAKE) sync-openapi-version
 
 validate-openapi:
-	@ruby -e 'require "yaml"; doc = YAML.safe_load(File.read("docs/api/openapi.yaml"), permitted_classes: [], aliases: true); abort("docs/api/openapi.yaml missing openapi version") unless doc.is_a?(Hash) && !doc["openapi"].to_s.empty?; info = doc["info"].is_a?(Hash) ? doc["info"] : {}; abort("docs/api/openapi.yaml missing info.title") if info["title"].to_s.empty?; abort("docs/api/openapi.yaml missing info.version") if info["version"].to_s.empty?'
+	@python3 -c 'import json; d=json.load(open("internal/ticket/openapi.json")); assert d["openapi"] and d["info"]["title"] and d["info"]["version"] and d["paths"]'
 
 backup-db:
 	./scripts/backup_ticket_db.sh
 
-UNIT_TEST_PKGS := ./internal/config ./internal/password ./internal/ticket ./web
-API_SMOKE_TEST_PKGS := ./internal/client ./internal/server
-CLI_TEST_PKGS := ./cmd/tk
-CONTRACT_TEST_PKGS := ./libticket
-STORE_TEST_PKGS := ./internal/store
-
 test: test-unit
-
-test-fast: test-unit test-api-smoke
-
-test-all: test-unit test-api-cli test-browser-full build-bin test-quickstart-bin test-final-shell-bin
+test-fast: test-go
+test-all: test-go test-browser-full
 
 test-go:
-	TICKET_FAST_HASH=1 go test ./...
+	go test ./...
 
 test-go-race:
-	TICKET_FAST_HASH=1 go test -race ./...
+	go test -race ./...
 
 test-unit:
-	TICKET_FAST_HASH=1 go test $(UNIT_TEST_PKGS)
-
-test-api-smoke:
-	TICKET_FAST_HASH=1 go test $(API_SMOKE_TEST_PKGS)
+	go test ./internal/password ./internal/ticket
 
 test-cli:
-	TICKET_FAST_HASH=1 go test $(CLI_TEST_PKGS)
-
-test-contract:
-	TICKET_FAST_HASH=1 go test $(CONTRACT_TEST_PKGS)
-
-test-store:
-	TICKET_FAST_HASH=1 go test $(STORE_TEST_PKGS)
-
-test-integration:
-	@$(MAKE) test-store
-	@$(MAKE) test-api-cli
+	go test ./cmd/tk
 
 test-api-cli:
-	@$(MAKE) test-api-smoke
-	@$(MAKE) test-cli
-	@$(MAKE) test-contract
+	go test ./cmd/tk ./internal/ticket
 
 test-api: test-api-cli
 
 ci-bootstrap: ci-bootstrap-verify ci-bootstrap-browser
-
 ci-bootstrap-verify: setup-go setup-node
-
 ci-bootstrap-browser: setup-node setup-playwright
-
 ci-bootstrap-publish: setup-go
-
 ci-verify: validate-openapi test-go-cover build-dev lint vulncheck
-
 ci-browser: test-browser-full
-
 ci: ci-verify ci-browser
-
 ci-publish: docker-push release-publish
 
 test-go-cover:
-	@bash scripts/coverage.sh
+	go test -cover ./...
 
 playwright-ready:
 	@if [ ! -d node_modules ]; then $(MAKE) setup-node; fi
-	@if ! npx playwright install --list 2>/dev/null | grep -q '/chromium-'; then npx playwright install chromium; fi
+	npx playwright install chromium
 
-test-browser-full: test-browser-site2
+test-browser-full: playwright-ready build-bin
+	npx playwright test -c tests/playwright.config.js $(if $(PLAYWRIGHT_GREP),-g "$(PLAYWRIGHT_GREP)",)
 
-# Browser tests for the live SPA (web/default + web/shared). The harness
-# (tests/serve-site.py) serves web/default + web/shared — the same assets the
-# server embeds — so this suite exercises the UI users actually get. Runs fully
-# parallel. Run specific tests with PLAYWRIGHT_GREP. (TK-134 retired the older
-# web/static suite, which tested a stale bundle the server no longer served.)
-test-browser-site2: playwright-ready
-	@PLAYWRIGHT_SITE2_PORT=$$(python3 -c "import socket; s=socket.socket(); s.bind(('127.0.0.1', 0)); print(s.getsockname()[1]); s.close()"); \
-	PLAYWRIGHT_SITE2_PORT=$$PLAYWRIGHT_SITE2_PORT npx playwright test -c tests/playwright.site2.config.js $(if $(PLAYWRIGHT_GREP),-g "$(PLAYWRIGHT_GREP)",)
-
-test-browser: test-browser-site2
-
-test-quickstart: build-bin
-	@$(MAKE) test-quickstart-bin
-
-test-quickstart-bin:
-	TICKET_FAST_HASH=1 go run ./cmd/tk-test docs/QUICKSTART.md docs/TUTORIAL.md
-
-test-tk-test: test-quickstart
-
-test-todo-example: build-bin
-	@$(MAKE) test-todo-example-bin
-
-test-todo-example-bin:
-	TICKET_FAST_HASH=1 ./scripts/test_shell.sh todo-example
-
-testscripts: build-bin
-	@$(MAKE) testscripts-bin
-
-testscripts-bin:
-	TICKET_FAST_HASH=1 ./scripts/test_shell.sh harness
-
-test-final-shell-bin:
-	TICKET_FAST_HASH=1 ./scripts/test_shell.sh final
+test-browser: test-browser-full
 
 # ─── release ──────────────────────────────────────────────────────────────────
 # Produces cross-platform tarballs in ./dist, creates a GitHub release, and
@@ -345,7 +284,7 @@ release-publish: release-build release-checksums release-sbom
 
 release-commit:
 	@echo "Committing release $(RELEASE_TAG)..."
-	@git add cmd/tk/VERSION docs/api/openapi.yaml homebrew/ticket.rb
+	@git add cmd/tk/VERSION internal/ticket/openapi.json homebrew/ticket.rb
 	@if git diff --cached --quiet; then \
 		echo "No release files changed; nothing to commit."; \
 	else \
@@ -399,8 +338,9 @@ dev:
 	# prints out the commands needed to put this repo into local ticket dev mode
 	@echo ""
 	@echo "Run the following:\n"
-	@echo "tk initdb ."
-	@echo "tk project init -prefix TKT -title ticket"
+	@echo "./bin/tk server"
+	@echo "./bin/tk login"
+	@echo "./bin/tk project new TKT Ticket"
 	@echo "\nAnd you are now in a position to extend ticket itself.\n"
 
 
@@ -420,7 +360,7 @@ deploy: build-linux
 	@echo "Next steps on remote server:"
 	@echo "  ssh $(EXE_DEV_URL)"
 	@echo "  make setup   # creates .env, pre-owns ./data"
-	@echo "  \$$EDITOR .env  # set TICKET_UID, TICKET_GID, TICKET_ADMIN_PASSWORD"
+	@echo "  \$$EDITOR .env  # set TICKET_UID, TICKET_GID and TICKET_URL"
 	@echo "  make up"
 	@echo ""
-	@echo "This bundle uses ghcr.io/simonski/ticket:latest and a 30-second watchtower poll."
+	@echo "Pull and restart the Ticket container to apply a new release."
