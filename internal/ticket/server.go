@@ -21,7 +21,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-//go:embed schema.sql search_text.sql auth_settings.sql username_settings.sql web/* openapi.json
+//go:embed schema.sql search_text.sql auth_settings.sql username_settings.sql activity_settings.sql web/* openapi.json
 var embedded embed.FS
 
 type object = map[string]any
@@ -72,7 +72,7 @@ func Open(path string) (*sql.DB, error) {
 
 func initializeSchema(ctx context.Context, tx *sql.Tx) error {
 	const applicationID = 1414214146
-	const schemaVersion = 4
+	const schemaVersion = 5
 	var current, version int
 	if err := tx.QueryRowContext(ctx, "PRAGMA application_id").Scan(&current); err != nil {
 		return err
@@ -109,7 +109,12 @@ func initializeSchema(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 	}
-	if err := applySchema(ctx, tx, "username_settings.sql"); err != nil {
+	if version < 4 {
+		if err := applySchema(ctx, tx, "username_settings.sql"); err != nil {
+			return err
+		}
+	}
+	if err := applySchema(ctx, tx, "activity_settings.sql"); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", applicationID, schemaVersion))
@@ -232,6 +237,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, object{"status": "ok"}) })
 	s.authRoutes()
 	s.issueRoutes()
+	s.activityRoutes()
 	s.planningRoutes()
 }
 

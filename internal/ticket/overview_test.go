@@ -56,3 +56,78 @@ func TestProjectOverviewVisibilityCountsAndActivity(t *testing.T) {
 	f.req("admin", "POST", platform+"/issue/IMPORT-1/comment", object{"body": "Work resumed"}, 201)
 	keys("member", "IMPORT", "PRIVATE", "VISIBLE")
 }
+
+func TestActivityChartAndArchive(t *testing.T) {
+	f := testServer(t)
+	f.user("admin")
+	f.req("admin", "PUT", "/ticket/admin/registration", object{"mode": "automatic"}, 204)
+	viewer := f.user("viewer")
+	f.req("admin", "POST", platform+"/project", object{"key": "REPORT", "name": "Report"}, 201)
+	f.req("admin", "POST", platform+"/project", object{"key": "HIDDEN", "name": "Hidden"}, 201)
+	f.req("admin", "PUT", "/ticket/project/REPORT/members/"+viewer, object{"role": "viewer"}, 204)
+	for _, key := range []string{"REPORT", "HIDDEN"} {
+		f.req("admin", "POST", platform+"/issue", object{"fields": object{"project": object{"key": key}, "summary": key + " work"}}, 201)
+	}
+	const settings = "/ticket/project/REPORT/activity-settings"
+	const overview = "/ticket/projects/overview"
+	const issue = platform + "/issue/REPORT-1"
+	f.req("viewer", "PUT", settings, object{"archived": true}, 403)
+	f.req("viewer", "PUT", issue, object{"fields": object{"workReport": object{"status": "blocked"}}}, 403)
+	f.req("admin", "PUT", issue, object{"fields": object{"workReport": object{"progress": 101}}}, 400)
+	f.req("admin", "PUT", issue, object{"fields": object{"workReport": object{"status": "blocked", "progress": 25, "blocker": "Waiting"}}}, 204)
+	fields := f.req("viewer", "GET", issue, nil, 200)["fields"].(map[string]any)
+	if fields["workReport"].(map[string]any)["progress"] != float64(25) || fields["status"].(map[string]any)["name"] != "In Progress" {
+		t.Fatal(fields)
+	}
+	f.req("viewer", "GET", overview+"?chart=unknown", nil, 400)
+	for _, mode := range []string{"activity", "burndown"} {
+		data := f.req("viewer", "GET", overview+"?chart="+mode+"&range=3h", nil, 200)
+		values := data["chart"].(map[string]any)["values"].(map[string]any)
+		buckets := values["REPORT"].([]any)
+		if len(values) != 1 || len(buckets) != 12 || buckets[len(buckets)-1].([]any)[1] != float64(1) {
+			t.Fatal(mode, values)
+		}
+	}
+	f.req("admin", "PUT", settings, object{"status": "blocked", "archived": true}, 204)
+	entry := f.req("viewer", "GET", overview, nil, 200)["values"].([]any)[0].(map[string]any)
+	if entry["inProgress"] != float64(0) || entry["latestActivity"] != nil {
+		t.Fatal(entry)
+	}
+	if issues := f.req("viewer", "GET", settings, nil, 200)["archivedIssues"].([]any); len(issues) != 1 {
+		t.Fatal(issues)
+	}
+	f.req("admin", "PUT", settings, object{"issue": "HIDDEN-1", "archived": true}, 404)
+	f.req("admin", "PUT", settings, object{"issue": "REPORT-1", "archived": false}, 204)
+	f.req("admin", "POST", issue+"/transitions", object{"transition": object{"id": "3"}}, 204)
+	fields = f.req("viewer", "GET", issue, nil, 200)["fields"].(map[string]any)
+	if report := fields["workReport"].(map[string]any); report["status"] != nil || report["blocker"] != nil || report["progress"] != float64(25) {
+		t.Fatal(report)
+	}
+	f.req("admin", "PUT", settings, object{"archived": true, "color": "violet"}, 204)
+	data := f.req("viewer", "GET", overview+"?chart=activity", nil, 200)
+	if len(data["values"].([]any)) != 0 || len(data["chart"].(map[string]any)["values"].(map[string]any)) != 0 {
+		t.Fatal(data)
+	}
+	entry = f.req("viewer", "GET", overview+"?archived=true", nil, 200)["values"].([]any)[0].(map[string]any)
+	if entry["color"] != "violet" || entry["done"] != float64(1) {
+		t.Fatal(entry)
+	}
+}
+
+func TestProjectDocumentsFollowProjectAccess(t *testing.T) {
+	f := testServer(t)
+	f.user("admin")
+	f.req("admin", "PUT", "/ticket/admin/registration", object{"mode": "automatic"}, 204)
+	viewer := f.user("viewer")
+	f.req("admin", "POST", platform+"/project", object{"key": "DOCS", "name": "Docs", "private": true}, 201)
+	const path = "/ticket/project/DOCS/documents/"
+	f.req("admin", "PUT", path+"SPEC.md", object{"body": "# Project spec"}, 204)
+	f.req("viewer", "GET", path+"SPEC.md", nil, 404)
+	f.req("admin", "PUT", "/ticket/project/DOCS/members/"+viewer, object{"role": "viewer"}, 204)
+	doc := f.req("viewer", "GET", path+"specification.md", nil, 200)
+	if doc["html"] != "<h1>Project spec</h1>\n" || doc["body"] != "# Project spec" {
+		t.Fatal(doc)
+	}
+	f.req("viewer", "PUT", path+"SPEC.md", object{"body": "Updated"}, 403)
+	f.req("viewer", "GET", path+"README.md", nil, 404)
+}

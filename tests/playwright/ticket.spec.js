@@ -52,10 +52,26 @@ test('the CLI and browser use the same projects and issues', async ({ page }) =>
   await page.getByRole('button', { name: 'Set password', exact: true }).click();
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const avatar = page.getByLabel('Account menu for admin');
+  const dialog = page.getByRole('dialog');
+  await expect(page.getByText('Live', { exact: true })).toHaveCount(0);
+  await avatar.click();
+  await page.getByRole('button', { name: 'Profile', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Profile' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await avatar.click();
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
+  await expect(settings).toBeVisible();
+  await settings.press('Escape');
+  await expect(settings).toBeHidden();
+  await expect(avatar).toBeFocused();
+  await avatar.click();
+  await settings.click();
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Issues', exact: true }).click();
   await page.getByRole('button', { name: 'API tokens', exact: true }).click();
   await page.getByLabel('Token name').fill('Browser test');
   await page.getByRole('button', { name: 'Create token', exact: true }).click();
-  const dialog = page.getByRole('dialog');
   const token = await dialog.getByLabel('Token', { exact: true }).inputValue();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 
@@ -97,6 +113,44 @@ test('the CLI and browser use the same projects and issues', async ({ page }) =>
   await projects.first().getByRole('button', { name: 'ALPHA-1 · Review the release' }).click();
   await expect(dialog.getByText('Reviewed in the CLI')).toBeVisible();
 
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Burndown', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Project burndown' })).toBeVisible();
+  await page.getByLabel('Range').selectOption('3h');
+  await expect(page.getByLabel('Range')).toBeEnabled();
+  await expect(page.locator('.burndown-row button')).toHaveCount(12);
+  await page.getByRole('button', { name: 'Hide chart', exact: true }).click();
+  await expect(page.locator('#overview-chart')).toBeHidden();
+  await page.getByRole('button', { name: 'Show chart', exact: true }).click();
+  await expect(page.locator('#overview-chart')).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Quick add', exact: true }).click();
+  await dialog.getByLabel('Summary').fill('Captured on a phone');
+  await dialog.getByLabel('Project').selectOption('ALPHA');
+  await dialog.getByRole('button', { name: 'Create issue', exact: true }).click();
+  await expect(projects.first()).toContainText('Captured on a phone');
+  expect(JSON.parse(tk(['get', 'ALPHA-2'])).fields.summary).toBe('Captured on a phone');
+
+  tk(['report', 'ALPHA-2', '-status', 'blocked', '-progress', '25', '-blocker', 'Waiting for a review']);
+  const readme = path.join(directory, 'README.md');
+  fs.writeFileSync(readme, '# Alpha handoff\n\nBring the release notes.');
+  tk(['doc', 'ALPHA', readme]);
+  await expect(projects.first()).toContainText('1 blocked', { timeout: 12000 });
+  await projects.first().getByRole('button', { name: 'README', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Alpha handoff' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await projects.first().getByRole('button', { name: /ALPHA-2/ }).click();
+  await expect(dialog.getByText('Waiting for a review', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Archive from activity' }).click();
+  await expect(projects.first()).not.toContainText('1 blocked');
+  expect(JSON.parse(tk(['get', 'ALPHA-2'])).fields.activityArchived).toBe(true);
+  expect(await page.locator('body').evaluate(body => body.scrollWidth)).toBe(390);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  expect((await page.locator('header.top').boundingBox()).y).toBe(0);
+
   tk(['transition', 'ALPHA-1', '2']);
   expect(tk(['ls', '-project', 'ALPHA'])).toContain('In Progress');
   tk(['close', 'ALPHA-1']);
@@ -108,4 +162,7 @@ test('the CLI and browser use the same projects and issues', async ({ page }) =>
   tk(['delete', 'BETA-1']);
   expect(tk(['count', '-project', 'BETA']).trim()).toBe('0');
   tk(['logout'], { TICKET_TOKEN: '' });
+  await avatar.click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in to Ticket', exact: true })).toBeVisible();
 });
