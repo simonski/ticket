@@ -120,7 +120,7 @@ release-prepare:
 	@$(MAKE) sync-openapi-version
 
 validate-openapi:
-	@python3 -c 'import json; d=json.load(open("internal/ticket/openapi.json")); assert d["openapi"] and d["info"]["title"] and d["info"]["version"] and d["paths"]'
+	go test ./internal/ticket -run 'TestOpenAPI|TestGoogleAuthorizationCodeCallback' -count=1
 
 backup-db:
 	./scripts/backup_ticket_db.sh

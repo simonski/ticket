@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,6 +21,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/simonski/ticket/internal/ticket"
+	"github.com/simonski/ticket/libticket"
 	"golang.org/x/term"
 )
 
@@ -192,7 +192,7 @@ func distinctServiceDatabases(source, target string) error {
 
 type serviceClient struct {
 	base, token string
-	http        *http.Client
+	client      *libticket.Client
 }
 
 func defaultServiceDatabase() string { return "ticket-server.db" }
@@ -218,13 +218,11 @@ func newServiceClient() (serviceClient, error) {
 			return serviceClient{}, readErr
 		}
 	}
-	base, err := url.Parse(origin)
-	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || (base.Path != "" && base.Path != "/") ||
-		(base.Scheme != "https" && !(base.Scheme == "http" && (base.Hostname() == "localhost" || base.Hostname() == "127.0.0.1" || base.Hostname() == "::1"))) {
-		return serviceClient{}, errors.New("TICKET_URL must be an HTTPS origin or loopback HTTP origin")
+	api, err := libticket.New(origin, os.Getenv("TICKET_TOKEN"), nil)
+	if err != nil {
+		return serviceClient{}, err
 	}
-	result := serviceClient{base: strings.TrimSuffix(base.String(), "/"), token: strings.TrimSpace(os.Getenv("TICKET_TOKEN")),
-		http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	result := serviceClient{base: api.Origin(), token: strings.TrimSpace(os.Getenv("TICKET_TOKEN")), client: api}
 	if result.token == "" {
 		path, err := result.credentialPath()
 		if err != nil {
@@ -237,45 +235,11 @@ func newServiceClient() (serviceClient, error) {
 		result.token = strings.TrimSpace(string(body))
 	}
 
+	result.client = api.WithToken(result.token)
 	return result, nil
 }
 func (c serviceClient) call(ctx context.Context, method, path, payload string) ([]byte, error) {
-	target, err := url.Parse(path)
-	if err != nil || target.IsAbs() || target.Host != "" || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
-		return nil, errors.New("request requires a path on the configured Ticket server")
-	}
-	request, err := http.NewRequestWithContext(ctx, method, c.base+path, strings.NewReader(payload)) // #nosec G704 -- The operator selects the validated origin and the request path cannot specify a host.
-	if err != nil {
-		return nil, err
-	}
-	if c.token != "" {
-		request.Header.Set("Authorization", "Bearer "+c.token)
-	}
-	request.Header.Set("Accept", "application/json")
-	if payload != "" {
-		request.Header.Set("Content-Type", "application/json")
-	}
-	response, err := c.http.Do(request) // #nosec G704 -- The client only sends requests to the operator-selected origin and rejects redirects.
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	const maxResponse = 32 << 20
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponse+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(body) > maxResponse {
-		return nil, errors.New("response exceeded 32 MiB")
-	}
-	if response.StatusCode < 200 || response.StatusCode > 299 {
-		var m struct{ ErrorMessages []string }
-		if json.Unmarshal(body, &m) == nil && len(m.ErrorMessages) > 0 {
-			return nil, fmt.Errorf("%s: %s", response.Status, strings.Join(m.ErrorMessages, ", "))
-		}
-		return nil, errors.New(response.Status)
-	}
-	return body, nil
+	return c.client.Request(ctx, method, path, []byte(payload))
 }
 func (c serviceClient) credentialPath() (string, error) {
 	home, err := os.UserConfigDir()
@@ -318,6 +282,7 @@ func loginService(ctx context.Context, c serviceClient) error {
 	if c.token == "" {
 		return errors.New("empty token")
 	}
+	c.client = c.client.WithToken(c.token)
 	if _, authErr := c.call(ctx, http.MethodGet, serviceREST+"/myself", ""); authErr != nil {
 		return authErr
 	}
