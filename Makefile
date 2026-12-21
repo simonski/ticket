@@ -125,7 +125,7 @@ validate-openapi:
 backup-db:
 	./scripts/backup_ticket_db.sh
 
-UNIT_TEST_PKGS := ./internal/config ./internal/password ./web
+UNIT_TEST_PKGS := ./internal/config ./internal/password ./internal/ticket ./web
 API_SMOKE_TEST_PKGS := ./internal/client ./internal/server
 CLI_TEST_PKGS := ./cmd/tk
 CONTRACT_TEST_PKGS := ./libticket

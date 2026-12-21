@@ -19,6 +19,10 @@ go install github.com/simonski/ticket/cmd/tk@latest   # Go
 
 Or from source: `git clone https://github.com/simonski/ticket.git && cd ticket && make install`.
 
+## Jira-style tracking
+
+Run Ticket with `tk jira server`. See the [Ticket setup and API guide](./docs/TICKET_JIRA.md) for dashboards, Kanban, Scrum, password and Google sign-in, and imports.
+
 ## Learn more
 
 - [Quickstart](./docs/QUICKSTART.md) — setup and the daily workflow

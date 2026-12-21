@@ -60,6 +60,12 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == "jira" {
+		return runJira(args[1:])
+	}
+	if len(args) > 1 && args[0] == "server" && args[1] == "--jira" {
+		return runJira(append([]string{"server"}, args[2:]...))
+	}
 	config.ClearLocationOverride()
 	clearProjectOverride()
 	resetRuntimeConfigCache()
