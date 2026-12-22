@@ -10,7 +10,7 @@ One Go binary provides the CLI, terminal UI, HTTP server and REST API. The serve
 brew install simonski/tap/ticket
 ```
 
-To build the current checkout, run `make build` and use `./bin/tk`. Run `go install ./cmd/tk` from the checkout to install it with Go.
+To install `tk` from the current checkout, run `go install ./cmd/tk` and make sure your Go binary directory is on your `PATH`.
 
 ## Run Ticket
 

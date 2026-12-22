@@ -4,16 +4,16 @@ Ticket runs from the same `tk` binary and uses its own SQLite database. It provi
 
 ## Start the server
 
-Build with `make build-dev`. Run with a dedicated SQLite database.
+Install `tk` using the [installation instructions](../README.md#install). Run the server with a dedicated SQLite database.
 
 ```sh
-./bin/tk server --db ./ticket-server.db --addr 127.0.0.1:8080 --url http://127.0.0.1:8080
+tk server --db ./ticket-server.db --addr 127.0.0.1:8080 --url http://127.0.0.1:8080
 ```
 
 For a new loopback installation, sign in as `admin` with `password`. Ticket opens a restricted setup session and prompts for a new password before granting access. On a tailnet using Tailscale Serve, you can allow a specific Tailscale user to complete setup with the default credentials. For any HTTPS deployment, you can also set the administrator password from an interactive terminal on the server.
 
 ```sh
-./bin/tk admin-password --db ./ticket-server.db
+tk admin-password --db ./ticket-server.db
 ```
 
 Use a password of at least 15 characters. The command also resets a forgotten administrator password and revokes previous administrator browser sessions. The default password is available from a loopback browser or from the Tailscale user authorized for setup. [OWASP authentication guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)
